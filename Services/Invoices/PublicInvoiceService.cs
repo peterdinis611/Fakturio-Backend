@@ -12,7 +12,8 @@ namespace Fakturio.Api.Services.Invoices;
 public sealed class PublicInvoiceService(
     AppDbContext db,
     IInvoicePdfService pdfs,
-    IInvoiceIsdocService isdoc) : IPublicInvoiceService
+    IInvoiceIsdocService isdoc,
+    IAuditLogService audit) : IPublicInvoiceService
 {
     public async Task<ServiceResult<PublicInvoiceResponse>> GetByTokenAsync(
         string token,
@@ -21,6 +22,8 @@ public sealed class PublicInvoiceService(
         var invoice = await FindPublicAsync(token, ct);
         if (invoice is null)
             return ServiceResult<PublicInvoiceResponse>.NotFound("Invoice not found.", ErrorCodes.InvoiceNotFound);
+
+        await RecordViewAsync(invoice.Id, invoice.CompanyId, invoice.Number, ct);
 
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var seller = string.IsNullOrWhiteSpace(invoice.SellerName)
@@ -115,6 +118,7 @@ public sealed class PublicInvoiceService(
         if (string.IsNullOrWhiteSpace(token) || token.Length is < 16 or > 64)
             return null;
 
+        var now = DateTime.UtcNow;
         return await db.Invoices
             .AsNoTracking()
             .Include(i => i.Items)
@@ -122,7 +126,41 @@ public sealed class PublicInvoiceService(
                 i => i.PublicLinkEnabled
                      && i.PublicAccessToken == token
                      && i.Status != InvoiceStatus.Draft
-                     && i.Status != InvoiceStatus.Cancelled,
+                     && i.Status != InvoiceStatus.Cancelled
+                     && (i.PublicLinkExpiresAt == null || i.PublicLinkExpiresAt > now),
                 ct);
+    }
+
+    private async Task RecordViewAsync(
+        Guid invoiceId,
+        Guid companyId,
+        string number,
+        CancellationToken ct)
+    {
+        try
+        {
+            var now = DateTime.UtcNow;
+            await db.Invoices
+                .Where(i => i.Id == invoiceId)
+                .ExecuteUpdateAsync(
+                    s => s
+                        .SetProperty(i => i.PublicLinkViewCount, i => i.PublicLinkViewCount + 1)
+                        .SetProperty(i => i.PublicLinkLastViewedAt, now),
+                    ct);
+
+            await audit.WriteAsync(
+                AuditAction.PublicLinkViewed,
+                "Invoice",
+                invoiceId,
+                number,
+                "Verejný odkaz zobrazený.",
+                companyId,
+                null,
+                ct);
+        }
+        catch
+        {
+            // Viewing must not fail because of audit/counter noise.
+        }
     }
 }

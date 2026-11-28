@@ -7,9 +7,7 @@ using Microsoft.Extensions.Options;
 namespace Fakturio.Api.Services.Jobs;
 
 /// <summary>
-/// Runtime job settings: defaults from appsettings, overrides persisted to
-/// <c>data/job-settings.json</c> so the UI can change schedules without restart.
-/// Last-run status stays in memory (survives until process restart).
+/// Runtime job settings + last-run status persisted to <c>data/job-settings.json</c>.
 /// </summary>
 public sealed class JobSettingsStore : IJobSettingsStore
 {
@@ -32,6 +30,7 @@ public sealed class JobSettingsStore : IJobSettingsStore
     private JobRunStatusDto _overdueRun = new(null, null);
     private JobRunStatusDto _reminderRun = new(null, null);
     private JobRunStatusDto _recurringRun = new(null, null);
+    private bool _dirty;
 
     public JobSettingsStore(
         IHostEnvironment env,
@@ -96,7 +95,21 @@ public sealed class JobSettingsStore : IJobSettingsStore
                 case RecurringKey:
                     _recurringRun = status;
                     break;
+                default:
+                    return;
             }
+
+            _dirty = true;
+        }
+
+        // Best-effort sync persist so restarts keep last-run.
+        try
+        {
+            PersistLocked();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to persist job last-run to {Path}.", _filePath);
         }
     }
 
@@ -116,17 +129,54 @@ public sealed class JobSettingsStore : IJobSettingsStore
             _overdue = overdue;
             _reminder = reminder;
             _recurring = recurring;
+            _dirty = true;
         }
 
         var snapshot = GetSnapshot();
-        var persisted = new PersistedJobSettings(
-            snapshot.OverdueSync,
-            snapshot.ReminderJob,
-            snapshot.RecurringInvoices);
-        var json = JsonSerializer.Serialize(persisted, JsonOptions);
-        await File.WriteAllTextAsync(_filePath, json, ct);
+        await PersistAsync(ct);
         _logger.LogInformation("Job settings updated and saved to {Path}.", _filePath);
         return snapshot;
+    }
+
+    private void PersistLocked()
+    {
+        lock (_gate)
+        {
+            if (!_dirty && File.Exists(_filePath))
+            {
+                // Still rewrite when RecordRun set dirty.
+            }
+
+            var persisted = new PersistedJobSettings(
+                ToDto(_overdue),
+                ToDto(_reminder),
+                ToDto(_recurring),
+                _overdueRun,
+                _reminderRun,
+                _recurringRun);
+            var json = JsonSerializer.Serialize(persisted, JsonOptions);
+            File.WriteAllText(_filePath, json);
+            _dirty = false;
+        }
+    }
+
+    private async Task PersistAsync(CancellationToken ct)
+    {
+        PersistedJobSettings persisted;
+        lock (_gate)
+        {
+            persisted = new PersistedJobSettings(
+                ToDto(_overdue),
+                ToDto(_reminder),
+                ToDto(_recurring),
+                _overdueRun,
+                _reminderRun,
+                _recurringRun);
+            _dirty = false;
+        }
+
+        var json = JsonSerializer.Serialize(persisted, JsonOptions);
+        await File.WriteAllTextAsync(_filePath, json, ct);
     }
 
     private void LoadFromDisk()
@@ -150,6 +200,13 @@ public sealed class JobSettingsStore : IJobSettingsStore
                 Normalize(_overdue);
                 Normalize(_reminder);
                 Normalize(_recurring);
+
+                if (parsed.OverdueRun is not null)
+                    _overdueRun = parsed.OverdueRun;
+                if (parsed.ReminderRun is not null)
+                    _reminderRun = parsed.ReminderRun;
+                if (parsed.RecurringRun is not null)
+                    _recurringRun = parsed.RecurringRun;
             }
 
             _logger.LogInformation("Loaded job settings overrides from {Path}.", _filePath);
@@ -278,5 +335,8 @@ public sealed class JobSettingsStore : IJobSettingsStore
     private sealed record PersistedJobSettings(
         OverdueJobSettingsDto OverdueSync,
         ReminderJobSettingsDto ReminderJob,
-        RecurringJobSettingsDto? RecurringInvoices);
+        RecurringJobSettingsDto? RecurringInvoices,
+        JobRunStatusDto? OverdueRun = null,
+        JobRunStatusDto? ReminderRun = null,
+        JobRunStatusDto? RecurringRun = null);
 }

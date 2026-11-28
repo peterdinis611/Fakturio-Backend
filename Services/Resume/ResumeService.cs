@@ -9,7 +9,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Fakturio.Api.Services.Resume;
 
-public sealed class ResumeService(AppDbContext db) : IResumeService
+public sealed class ResumeService(AppDbContext db, ITenantContext tenant) : IResumeService
 {
     public async Task<ResumeProfileResponse> GetProfileAsync(CancellationToken ct = default)
     {
@@ -39,8 +39,9 @@ public sealed class ResumeService(AppDbContext db) : IResumeService
         var typeFilter = string.IsNullOrWhiteSpace(type)
             ? null
             : type.Trim().ToLowerInvariant();
+        var userId = await tenant.GetUserIdAsync(ct);
 
-        var query = db.ResumeEntries.AsNoTracking().AsQueryable();
+        var query = db.ResumeEntries.AsNoTracking().Where(e => e.UserId == userId);
         if (typeFilter is not null && ResumeEntryTypes.IsValid(typeFilter))
             query = query.Where(e => e.Type == typeFilter);
         if (term is not null)
@@ -73,8 +74,9 @@ public sealed class ResumeService(AppDbContext db) : IResumeService
         if (id == Guid.Empty)
             return null;
 
+        var userId = await tenant.GetUserIdAsync(ct);
         var entry = await db.ResumeEntries.AsNoTracking()
-            .FirstOrDefaultAsync(e => e.Id == id, ct);
+            .FirstOrDefaultAsync(e => e.Id == id && e.UserId == userId, ct);
         return entry is null ? null : ResumeMapper.ToResponse(entry);
     }
 
@@ -82,7 +84,9 @@ public sealed class ResumeService(AppDbContext db) : IResumeService
         CreateResumeEntryRequest request,
         CancellationToken ct = default)
     {
+        var userId = await tenant.GetUserIdAsync(ct);
         var entity = ResumeMapper.FromCreate(request);
+        entity.UserId = userId;
         db.ResumeEntries.Add(entity);
         await db.SaveChangesAsync(ct);
         return ServiceResult<ResumeEntryResponse>.Created(ResumeMapper.ToResponse(entity));
@@ -93,7 +97,9 @@ public sealed class ResumeService(AppDbContext db) : IResumeService
         UpdateResumeEntryRequest request,
         CancellationToken ct = default)
     {
-        var entity = await db.ResumeEntries.FindAsync([id], ct);
+        var userId = await tenant.GetUserIdAsync(ct);
+        var entity = await db.ResumeEntries
+            .FirstOrDefaultAsync(e => e.Id == id && e.UserId == userId, ct);
         if (entity is null)
             return ServiceResult<ResumeEntryResponse>.NotFound(
                 "Resume entry not found.",
@@ -106,7 +112,9 @@ public sealed class ResumeService(AppDbContext db) : IResumeService
 
     public async Task<ServiceResult> DeleteEntryAsync(Guid id, CancellationToken ct = default)
     {
-        var entity = await db.ResumeEntries.FindAsync([id], ct);
+        var userId = await tenant.GetUserIdAsync(ct);
+        var entity = await db.ResumeEntries
+            .FirstOrDefaultAsync(e => e.Id == id && e.UserId == userId, ct);
         if (entity is null)
             return ServiceResult.NotFound("Resume entry not found.", ErrorCodes.NotFound);
 
@@ -117,11 +125,12 @@ public sealed class ResumeService(AppDbContext db) : IResumeService
 
     private async Task<ResumeProfile> GetOrCreateProfileAsync(CancellationToken ct)
     {
-        var profile = await db.ResumeProfiles.FirstOrDefaultAsync(ct);
+        var userId = await tenant.GetUserIdAsync(ct);
+        var profile = await db.ResumeProfiles.FirstOrDefaultAsync(p => p.UserId == userId, ct);
         if (profile is not null)
             return profile;
 
-        profile = new ResumeProfile();
+        profile = new ResumeProfile { UserId = userId };
         db.ResumeProfiles.Add(profile);
         await db.SaveChangesAsync(ct);
         return profile;

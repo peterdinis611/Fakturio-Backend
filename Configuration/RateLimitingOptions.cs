@@ -6,6 +6,15 @@ public sealed class RateLimitingOptions
 
     public bool Enabled { get; set; } = true;
 
+    /// <summary>
+    /// When true and Redis is reachable, policies use a Redis fixed window
+    /// (shared across instances). Falls back to in-memory sliding window otherwise.
+    /// </summary>
+    public bool UseRedis { get; set; }
+
+    /// <summary>Optional override; otherwise Cache:RedisConnection / ConnectionStrings:Redis.</summary>
+    public string? RedisConnection { get; set; }
+
     public int AuthPermitLimit { get; set; } = 10;
     public int AuthWindowSeconds { get; set; } = 60;
 

@@ -12,10 +12,13 @@ public sealed record PaymentImportSourceRow(
     decimal? Amount,
     string? BookingDate,
     string? Counterparty,
-    string? Note);
+    string? Note,
+    string? Currency = null);
 
 internal static class PaymentImportMatcher
 {
+    private const decimal AmountTolerance = 0.05m;
+
     public static async Task<PaymentImportPreviewResponse> MatchAsync(
         AppDbContext db,
         Guid companyId,
@@ -52,6 +55,8 @@ internal static class PaymentImportMatcher
         var unmatched = 0;
         var alreadyPaid = 0;
         var skipped = 0;
+        var currencyMismatch = 0;
+        var partial = 0;
 
         foreach (var source in sourceRows)
         {
@@ -61,29 +66,21 @@ internal static class PaymentImportMatcher
             if (string.IsNullOrWhiteSpace(normalized))
             {
                 skipped++;
-                rows.Add(new PaymentImportRowResult(
-                    source.LineNumber, rawVs, null, source.Amount, source.BookingDate, source.Counterparty, source.Note,
-                    "skipped", null, null, null, null,
-                    "Missing variable symbol."));
+                rows.Add(Row(source, "skipped", null, null, null, null, "Missing variable symbol."));
                 continue;
             }
 
             if (!byVs.TryGetValue(normalized, out var candidates) || candidates.Count == 0)
             {
                 unmatched++;
-                rows.Add(new PaymentImportRowResult(
-                    source.LineNumber, rawVs, normalized, source.Amount, source.BookingDate, source.Counterparty, source.Note,
-                    "unmatched", null, null, null, null,
-                    "No invoice with this VS."));
+                rows.Add(Row(source, "unmatched", null, null, null, null, "No invoice with this VS."));
                 continue;
             }
 
             if (candidates.Count > 1)
             {
                 ambiguous++;
-                rows.Add(new PaymentImportRowResult(
-                    source.LineNumber, rawVs, normalized, source.Amount, source.BookingDate, source.Counterparty, source.Note,
-                    "ambiguous", null, null, null, null,
+                rows.Add(Row(source, "ambiguous", null, null, null, null,
                     $"Multiple invoices share VS {normalized}."));
                 continue;
             }
@@ -92,27 +89,43 @@ internal static class PaymentImportMatcher
             if (inv.Status == InvoiceStatus.Paid)
             {
                 alreadyPaid++;
-                rows.Add(new PaymentImportRowResult(
-                    source.LineNumber, rawVs, normalized, source.Amount, source.BookingDate, source.Counterparty, source.Note,
-                    "already_paid", inv.Id, inv.Number, inv.Total, inv.Currency,
+                rows.Add(Row(source, "already_paid", inv.Id, inv.Number, inv.Total, inv.Currency,
                     "Invoice is already paid."));
                 continue;
             }
 
-            if (source.Amount.HasValue && Math.Abs(source.Amount.Value - inv.Total) > 0.05m)
+            var paymentCurrency = NormalizeCurrency(source.Currency);
+            if (paymentCurrency is not null &&
+                !string.Equals(paymentCurrency, inv.Currency, StringComparison.OrdinalIgnoreCase))
             {
-                unmatched++;
-                rows.Add(new PaymentImportRowResult(
-                    source.LineNumber, rawVs, normalized, source.Amount, source.BookingDate, source.Counterparty, source.Note,
-                    "unmatched", inv.Id, inv.Number, inv.Total, inv.Currency,
-                    $"Amount differs (CSV {source.Amount.Value:0.00} vs invoice {inv.Total:0.00})."));
+                currencyMismatch++;
+                rows.Add(Row(source, "currency_mismatch", inv.Id, inv.Number, inv.Total, inv.Currency,
+                    $"Currency differs (payment {paymentCurrency} vs invoice {inv.Currency})."));
                 continue;
             }
 
+            if (source.Amount.HasValue)
+            {
+                var delta = inv.Total - source.Amount.Value;
+                if (delta > AmountTolerance && source.Amount.Value > AmountTolerance)
+                {
+                    partial++;
+                    rows.Add(Row(source, "partial", inv.Id, inv.Number, inv.Total, inv.Currency,
+                        $"Partial payment (CSV {source.Amount.Value:0.00} of invoice {inv.Total:0.00} {inv.Currency})."));
+                    continue;
+                }
+
+                if (Math.Abs(source.Amount.Value - inv.Total) > AmountTolerance)
+                {
+                    unmatched++;
+                    rows.Add(Row(source, "amount_mismatch", inv.Id, inv.Number, inv.Total, inv.Currency,
+                        $"Amount differs (CSV {source.Amount.Value:0.00} vs invoice {inv.Total:0.00})."));
+                    continue;
+                }
+            }
+
             matched++;
-            rows.Add(new PaymentImportRowResult(
-                source.LineNumber, rawVs, normalized, source.Amount, source.BookingDate, source.Counterparty, source.Note,
-                "matched", inv.Id, inv.Number, inv.Total, inv.Currency, null));
+            rows.Add(Row(source, "matched", inv.Id, inv.Number, inv.Total, inv.Currency, null));
         }
 
         return new PaymentImportPreviewResponse(
@@ -122,11 +135,50 @@ internal static class PaymentImportMatcher
             unmatched,
             alreadyPaid,
             skipped,
+            currencyMismatch,
+            partial,
             rows);
+    }
+
+    private static PaymentImportRowResult Row(
+        PaymentImportSourceRow source,
+        string status,
+        Guid? invoiceId,
+        string? invoiceNumber,
+        decimal? invoiceTotal,
+        string? invoiceCurrency,
+        string? message)
+    {
+        var normalized = DigitsOnly(source.RawVs ?? "");
+        return new(
+            source.LineNumber,
+            source.RawVs,
+            string.IsNullOrEmpty(normalized) ? null : normalized,
+            source.Amount,
+            source.BookingDate,
+            source.Counterparty,
+            source.Note,
+            status,
+            invoiceId,
+            invoiceNumber,
+            invoiceTotal,
+            invoiceCurrency,
+            message,
+            NormalizeCurrency(source.Currency));
     }
 
     internal static string DigitsOnly(string value) =>
         new(value.Where(char.IsDigit).ToArray());
+
+    internal static string? NormalizeCurrency(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return null;
+        var cleaned = raw.Trim().ToUpperInvariant();
+        if (cleaned.Length == 3 && cleaned.All(char.IsLetter))
+            return cleaned;
+        return null;
+    }
 
     internal static decimal? ParseAmount(string? raw)
     {

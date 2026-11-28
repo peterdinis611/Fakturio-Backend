@@ -16,6 +16,8 @@ public sealed partial class FioBankService
         (22, ["VS", "Variabilní symbol", "Variabilny symbol", "Variable symbol"]);
     private static readonly (int Id, string[] Names) ColNote =
         (25, ["Komentář", "Komentar", "Comment", "Poznámka", "Note"]);
+    private static readonly (int Id, string[] Names) ColCurrency =
+        (14, ["Měna", "Mena", "Currency", "currency"]);
 
     private static PaymentImportSourceRow MapTransaction(JsonElement tx, int lineNumber)
     {
@@ -26,6 +28,7 @@ public sealed partial class FioBankService
             GetColumn(tx, ColCounterparty),
             GetColumn(tx, ColCounterpartyAlt));
         var note = GetColumn(tx, ColNote);
+        var currency = PaymentImportMatcher.NormalizeCurrency(GetColumn(tx, ColCurrency));
 
         return new PaymentImportSourceRow(
             lineNumber,
@@ -33,7 +36,8 @@ public sealed partial class FioBankService
             PaymentImportMatcher.ParseAmount(amountRaw),
             PaymentImportMatcher.ParseDate(dateRaw),
             counterparty,
-            note);
+            note,
+            currency);
     }
 
     private static string? GetColumn(JsonElement tx, (int Id, string[] Names) spec)

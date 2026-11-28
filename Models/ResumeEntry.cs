@@ -24,6 +24,7 @@ public static class ResumeEntryTypes
 public class ResumeEntry
 {
     public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid UserId { get; set; }
     public string Type { get; set; } = ResumeEntryTypes.Experience;
     public string Title { get; set; } = string.Empty;
     public string Organization { get; set; } = string.Empty;

@@ -46,7 +46,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         {
             entity.HasKey(c => c.Id);
             entity.Property(c => c.UserId).IsRequired();
-            entity.HasIndex(c => c.UserId).IsUnique();
+            // Non-unique: billing owner; access is via CompanyMemberships.
+            entity.HasIndex(c => c.UserId);
             entity.HasOne(c => c.User)
                 .WithMany()
                 .HasForeignKey(c => c.UserId)
@@ -133,6 +134,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             entity.Property(i => i.CancelReason).HasMaxLength(500);
             entity.Property(i => i.PublicAccessToken).HasMaxLength(64);
             entity.HasIndex(i => i.PublicAccessToken).IsUnique();
+            entity.HasIndex(i => i.PublicLinkExpiresAt);
             entity.Property(i => i.Subtotal).HasPrecision(18, 2);
             entity.Property(i => i.VatTotal).HasPrecision(18, 2);
             entity.Property(i => i.Total).HasPrecision(18, 2);
@@ -194,6 +196,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         modelBuilder.Entity<ResumeProfile>(entity =>
         {
             entity.HasKey(p => p.Id);
+            entity.Property(p => p.UserId).IsRequired();
+            entity.HasIndex(p => p.UserId).IsUnique();
             entity.Property(p => p.FullName).HasMaxLength(200);
             entity.Property(p => p.Headline).HasMaxLength(300);
             entity.Property(p => p.Summary).HasMaxLength(4000);
@@ -207,6 +211,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         modelBuilder.Entity<ResumeEntry>(entity =>
         {
             entity.HasKey(e => e.Id);
+            entity.Property(e => e.UserId).IsRequired();
+            entity.HasIndex(e => e.UserId);
             entity.Property(e => e.Type).HasMaxLength(40).IsRequired();
             entity.Property(e => e.Title).HasMaxLength(200).IsRequired();
             entity.Property(e => e.Organization).HasMaxLength(200);
@@ -214,6 +220,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             entity.Property(e => e.Description).HasMaxLength(4000);
             entity.HasIndex(e => e.Type);
             entity.HasIndex(e => e.SortOrder);
+            entity.HasIndex(e => new { e.UserId, e.SortOrder });
         });
 
         modelBuilder.Entity<AppUser>(entity =>

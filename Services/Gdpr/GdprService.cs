@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Fakturio.Api.Caching;
 using Fakturio.Api.Common;
+using Fakturio.Api.Configuration;
 using Fakturio.Api.Data;
 using Fakturio.Api.Dtos;
 using Fakturio.Api.Interfaces;
@@ -11,6 +12,7 @@ using Fakturio.Api.Models;
 using Fakturio.Api.Services.Common;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace Fakturio.Api.Services.Gdpr;
 
@@ -20,7 +22,10 @@ public sealed class GdprService(
     IPasswordHasher<AppUser> passwordHasher,
     ILogoStorageService logos,
     ICacheInvalidator cache,
-    IAuditLogService audit) : IGdprService
+    IAuditLogService audit,
+    IWebHostEnvironment env,
+    IOptions<AttachmentStorageOptions> attachmentOptions,
+    ILogger<GdprService> logger) : IGdprService
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -60,6 +65,19 @@ public sealed class GdprService(
             .Include(r => r.Items)
             .Where(r => r.CompanyId == companyId)
             .OrderBy(r => r.Name)
+            .ToListAsync(ct);
+        var notifications = await db.Notifications.AsNoTracking()
+            .Where(n => n.UserId == userId || n.CompanyId == companyId)
+            .OrderByDescending(n => n.CreatedAt)
+            .Take(2_000)
+            .ToListAsync(ct);
+        var notificationPrefs = await db.NotificationPreferences.AsNoTracking()
+            .FirstOrDefaultAsync(p => p.UserId == userId, ct);
+        var resumeProfile = await db.ResumeProfiles.AsNoTracking()
+            .FirstOrDefaultAsync(p => p.UserId == userId, ct);
+        var resumeEntries = await db.ResumeEntries.AsNoTracking()
+            .Where(e => e.UserId == userId)
+            .OrderBy(e => e.SortOrder)
             .ToListAsync(ct);
         var auditLogs = await db.AuditLogs.AsNoTracking()
             .Where(a => a.ActorUserId == userId || a.CompanyId == companyId)
@@ -173,6 +191,30 @@ public sealed class GdprService(
                 r.Notes,
                 items = r.Items.OrderBy(i => i.SortOrder)
             }),
+            notifications = notifications.Select(n => new
+            {
+                n.Id,
+                n.Kind,
+                n.Title,
+                n.Body,
+                n.IsRead,
+                n.CreatedAt,
+                n.InvoiceId,
+            }),
+            notificationPreferences = notificationPrefs is null
+                ? null
+                : new
+                {
+                    notificationPrefs.InAppEnabled,
+                    notificationPrefs.EmailEnabled,
+                    notificationPrefs.RemindersEnabled,
+                    notificationPrefs.OnlyOverdue,
+                    notificationPrefs.WithinDays,
+                    notificationPrefs.QuietHoursStartUtc,
+                    notificationPrefs.QuietHoursEndUtc,
+                },
+            resumeProfile,
+            resumeEntries,
             auditLog = auditLogs.Select(a => new
             {
                 a.OccurredAt,
@@ -192,9 +234,11 @@ public sealed class GdprService(
             ====================================================
 
             Súbor data.json obsahuje účet, firmu, odberateľov, faktúry, katalóg,
-            poznámky, opakované faktúry a audit log (max. 5000 záznamov).
+            poznámky, opakované faktúry, notifikácie, resume a audit log
+            (max. 5000 audit / 2000 notifikácií).
 
             Heslá a session tokeny nie sú súčasťou exportu.
+            Binárne prílohy faktúr nie sú v ZIPe — po zmazaní účtu sa z disku odstránia.
             """);
 
         using var ms = new MemoryStream();
@@ -239,6 +283,24 @@ public sealed class GdprService(
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
 
+        await db.Notifications
+            .Where(n => n.UserId == userId || n.CompanyId == companyId)
+            .ExecuteDeleteAsync(ct);
+        await db.NotificationPreferences
+            .Where(p => p.UserId == userId)
+            .ExecuteDeleteAsync(ct);
+        await db.ResumeEntries.Where(e => e.UserId == userId).ExecuteDeleteAsync(ct);
+        await db.ResumeProfiles.Where(p => p.UserId == userId).ExecuteDeleteAsync(ct);
+
+        // Break self-FK before bulk invoice delete (RelatedInvoiceId Restrict).
+        await db.Invoices
+            .Where(i => i.CompanyId == companyId && i.RelatedInvoiceId != null)
+            .ExecuteUpdateAsync(s => s.SetProperty(i => i.RelatedInvoiceId, (Guid?)null), ct);
+
+        await db.RecurringInvoices
+            .Where(r => r.CompanyId == companyId && r.LastInvoiceId != null)
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.LastInvoiceId, (Guid?)null), ct);
+
         var invoiceIds = await db.Invoices
             .Where(i => i.CompanyId == companyId)
             .Select(i => i.Id)
@@ -246,6 +308,9 @@ public sealed class GdprService(
 
         if (invoiceIds.Count > 0)
         {
+            await db.InvoiceAttachments
+                .Where(a => a.CompanyId == companyId || invoiceIds.Contains(a.InvoiceId))
+                .ExecuteDeleteAsync(ct);
             await db.InvoiceItems
                 .Where(ii => invoiceIds.Contains(ii.InvoiceId))
                 .ExecuteDeleteAsync(ct);
@@ -285,8 +350,25 @@ public sealed class GdprService(
         await cache.InvalidateReportsAsync(companyId, ct);
         await cache.InvalidateCompanyAsync(companyId, ct);
         await logos.DeleteIfLocalAsync(logoUrl, ct);
+        DeleteCompanyAttachmentFolder(companyId);
 
         return ServiceResult.Ok(StatusCodes.Status204NoContent);
+    }
+
+    private void DeleteCompanyAttachmentFolder(Guid companyId)
+    {
+        try
+        {
+            var root = attachmentOptions.Value.RootPath;
+            var basePath = Path.IsPathRooted(root) ? root : Path.Combine(env.ContentRootPath, root);
+            var dir = Path.Combine(basePath, "attachments", companyId.ToString("N"));
+            if (Directory.Exists(dir))
+                Directory.Delete(dir, recursive: true);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to delete attachment folder for company {CompanyId}", companyId);
+        }
     }
 
     private static void WriteEntry(ZipArchive zip, string name, byte[] content)

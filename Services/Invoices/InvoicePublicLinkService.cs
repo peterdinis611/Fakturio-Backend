@@ -11,7 +11,8 @@ namespace Fakturio.Api.Services.Invoices;
 
 public sealed class InvoicePublicLinkService(
     AppDbContext db,
-    ITenantContext tenant) : IInvoicePublicLinkService
+    ITenantContext tenant,
+    IAuditLogService audit) : IInvoicePublicLinkService
 {
     public async Task<ServiceResult<PublicLinkResponse>> GetAsync(
         Guid invoiceId,
@@ -20,13 +21,27 @@ public sealed class InvoicePublicLinkService(
         var companyId = await tenant.GetCompanyIdAsync(ct);
         var invoice = await db.Invoices.AsNoTracking()
             .Where(i => i.Id == invoiceId && i.CompanyId == companyId)
-            .Select(i => new { i.PublicLinkEnabled, i.PublicAccessToken, i.Status })
+            .Select(i => new
+            {
+                i.PublicLinkEnabled,
+                i.PublicAccessToken,
+                i.PublicLinkExpiresAt,
+                i.PublicLinkViewCount,
+                i.PublicLinkLastViewedAt,
+                i.Status,
+            })
             .FirstOrDefaultAsync(ct);
 
         if (invoice is null)
             return ServiceResult<PublicLinkResponse>.NotFound("Invoice not found.", ErrorCodes.InvoiceNotFound);
 
-        return ServiceResult<PublicLinkResponse>.Ok(ToResponse(invoice.PublicLinkEnabled, invoice.PublicAccessToken));
+        var enabled = invoice.PublicLinkEnabled && !IsExpired(invoice.PublicLinkExpiresAt);
+        return ServiceResult<PublicLinkResponse>.Ok(ToResponse(
+            enabled,
+            enabled ? invoice.PublicAccessToken : null,
+            invoice.PublicLinkExpiresAt,
+            invoice.PublicLinkViewCount,
+            invoice.PublicLinkLastViewedAt));
     }
 
     public async Task<ServiceResult<PublicLinkResponse>> SetAsync(
@@ -50,25 +65,63 @@ public sealed class InvoicePublicLinkService(
         {
             invoice.PublicLinkEnabled = true;
             invoice.PublicAccessToken ??= GenerateToken();
+            if (request.ExpiresInDays is int days)
+            {
+                days = Math.Clamp(days, 1, 365);
+                invoice.PublicLinkExpiresAt = DateTime.UtcNow.AddDays(days);
+            }
+            else if (invoice.PublicLinkExpiresAt is null)
+            {
+                // Default TTL 90 days when enabling without explicit expiry.
+                invoice.PublicLinkExpiresAt = DateTime.UtcNow.AddDays(90);
+            }
         }
         else
         {
             invoice.PublicLinkEnabled = false;
-            // Rotate on disable so a leaked URL cannot be re-enabled with the same token.
             invoice.PublicAccessToken = null;
+            invoice.PublicLinkExpiresAt = null;
         }
 
         invoice.UpdatedAt = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
-        return ServiceResult<PublicLinkResponse>.Ok(
-            ToResponse(invoice.PublicLinkEnabled, invoice.PublicAccessToken));
+
+        await audit.WriteAsync(
+            request.Enabled ? AuditAction.PublicLinkEnabled : AuditAction.PublicLinkDisabled,
+            "Invoice",
+            invoice.Id,
+            invoice.Number,
+            request.Enabled
+                ? $"Verejný odkaz zapnutý (exp {invoice.PublicLinkExpiresAt:u})."
+                : "Verejný odkaz vypnutý.",
+            companyId,
+            new { invoice.PublicLinkExpiresAt, request.ExpiresInDays },
+            ct);
+
+        return ServiceResult<PublicLinkResponse>.Ok(ToResponse(
+            invoice.PublicLinkEnabled,
+            invoice.PublicLinkEnabled ? invoice.PublicAccessToken : null,
+            invoice.PublicLinkExpiresAt,
+            invoice.PublicLinkViewCount,
+            invoice.PublicLinkLastViewedAt));
     }
 
-    private static PublicLinkResponse ToResponse(bool enabled, string? token) =>
+    internal static bool IsExpired(DateTime? expiresAt) =>
+        expiresAt is { } exp && exp <= DateTime.UtcNow;
+
+    private static PublicLinkResponse ToResponse(
+        bool enabled,
+        string? token,
+        DateTime? expiresAt,
+        int viewCount,
+        DateTime? lastViewedAt) =>
         new(
             enabled,
             enabled ? token : null,
-            enabled && !string.IsNullOrWhiteSpace(token) ? $"/p/{token}" : null);
+            enabled && !string.IsNullOrWhiteSpace(token) ? $"/p/{token}" : null,
+            expiresAt,
+            viewCount,
+            lastViewedAt);
 
     private static string GenerateToken()
     {

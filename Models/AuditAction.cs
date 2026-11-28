@@ -27,4 +27,8 @@ public enum AuditAction
     RecurringGenerated = 22,
     LoginSucceeded = 23,
     EmailSent = 24,
+    PublicLinkEnabled = 25,
+    PublicLinkDisabled = 26,
+    PublicLinkViewed = 27,
+    CompanySwitched = 28,
 }

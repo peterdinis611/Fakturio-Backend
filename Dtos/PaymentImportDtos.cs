@@ -20,6 +20,8 @@ public record PaymentImportPreviewResponse(
     int Unmatched,
     int AlreadyPaid,
     int Skipped,
+    int CurrencyMismatch,
+    int Partial,
     IReadOnlyList<PaymentImportRowResult> Rows
 );
 
@@ -36,7 +38,8 @@ public record PaymentImportRowResult(
     string? InvoiceNumber,
     decimal? InvoiceTotal,
     string? InvoiceCurrency,
-    string? Message
+    string? Message,
+    string? PaymentCurrency = null
 );
 
 public record PaymentImportConfirmResponse(

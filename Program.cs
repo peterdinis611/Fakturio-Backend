@@ -30,6 +30,9 @@ try
 
     var builder = WebApplication.CreateBuilder(args);
     builder.Host.AddFakturioSerilog();
+    ProductionSecurityExtensions.ValidateProductionSecurity(
+        builder.Configuration,
+        builder.Environment);
 
     var forwarded = builder.Configuration.GetSection(ForwardedHeadersConfig.SectionName)
         .Get<ForwardedHeadersConfig>() ?? new ForwardedHeadersConfig();

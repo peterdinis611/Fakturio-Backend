@@ -1,7 +1,10 @@
 using System.Security.Claims;
 using System.Threading.RateLimiting;
 using Fakturio.Api.Configuration;
+using Fakturio.Api.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using StackExchange.Redis;
 
 namespace Fakturio.Api.Extensions;
 
@@ -20,6 +23,19 @@ public static class RateLimitingExtensions
         services.Configure<RateLimitingOptions>(configuration.GetSection(RateLimitingOptions.SectionName));
         var opts = configuration.GetSection(RateLimitingOptions.SectionName).Get<RateLimitingOptions>()
             ?? new RateLimitingOptions();
+
+        if (opts is { Enabled: true, UseRedis: true })
+        {
+            var redisConnection = FirstNonEmpty(
+                configuration["RateLimiting:RedisConnection"],
+                configuration["Cache:RedisConnection"],
+                configuration.GetConnectionString("Redis"));
+            if (!string.IsNullOrWhiteSpace(redisConnection))
+            {
+                services.TryAddSingleton<IConnectionMultiplexer>(_ =>
+                    ConnectionMultiplexer.Connect(redisConnection));
+            }
+        }
 
         services.AddRateLimiter(options =>
         {
@@ -65,37 +81,69 @@ public static class RateLimitingExtensions
             }
 
             options.AddPolicy(AuthPolicy, httpContext =>
-                SlidingPartition(
+                CreatePartition(
+                    httpContext,
+                    opts,
                     $"auth:{GetPartitionKey(httpContext)}",
                     Math.Max(1, opts.AuthPermitLimit),
                     Math.Max(1, opts.AuthWindowSeconds)));
 
             options.AddPolicy(ApiPolicy, httpContext =>
-                SlidingPartition(
+                CreatePartition(
+                    httpContext,
+                    opts,
                     $"api:{GetPartitionKey(httpContext)}",
                     Math.Max(1, opts.ApiPermitLimit),
                     Math.Max(1, opts.ApiWindowSeconds)));
 
             options.AddPolicy(PublicPolicy, httpContext =>
-                SlidingPartition(
+                CreatePartition(
+                    httpContext,
+                    opts,
                     $"public:{GetClientIp(httpContext)}",
                     Math.Max(1, opts.PublicPermitLimit),
                     Math.Max(1, opts.PublicWindowSeconds)));
 
             options.AddPolicy(IntegrationsPolicy, httpContext =>
-                SlidingPartition(
+                CreatePartition(
+                    httpContext,
+                    opts,
                     $"integrations:{GetPartitionKey(httpContext)}",
                     Math.Max(1, opts.IntegrationsPermitLimit),
                     Math.Max(1, opts.IntegrationsWindowSeconds)));
 
             options.AddPolicy(PasswordPolicy, httpContext =>
-                SlidingPartition(
+                CreatePartition(
+                    httpContext,
+                    opts,
                     $"password:{GetClientIp(httpContext)}",
                     Math.Max(1, opts.PasswordPermitLimit),
                     Math.Max(1, opts.PasswordWindowSeconds)));
         });
 
         return services;
+    }
+
+    private static RateLimitPartition<string> CreatePartition(
+        HttpContext httpContext,
+        RateLimitingOptions opts,
+        string partitionKey,
+        int permitLimit,
+        int windowSeconds)
+    {
+        if (opts.UseRedis)
+        {
+            var mux = httpContext.RequestServices.GetService<IConnectionMultiplexer>();
+            if (mux is not null)
+            {
+                var window = TimeSpan.FromSeconds(windowSeconds);
+                return RateLimitPartition.Get(
+                    partitionKey,
+                    key => new RedisFixedWindowRateLimiter(mux, key, permitLimit, window));
+            }
+        }
+
+        return SlidingPartition(partitionKey, permitLimit, windowSeconds);
     }
 
     private static RateLimitPartition<string> SlidingPartition(
@@ -154,5 +202,16 @@ public static class RateLimitingExtensions
             _ => 0,
         };
         return limit > 0;
+    }
+
+    private static string? FirstNonEmpty(params string?[] values)
+    {
+        foreach (var value in values)
+        {
+            if (!string.IsNullOrWhiteSpace(value))
+                return value;
+        }
+
+        return null;
     }
 }

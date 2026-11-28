@@ -85,11 +85,14 @@ public sealed class HealthController(
     private object DescribeJobs()
     {
         var bullEnabled = bullMqOptions.Value.Enabled;
+        var recurringEnabled = configuration.GetValue("RecurringInvoices:Enabled", true);
+        var overdueEnabled = configuration.GetValue("OverdueSync:Enabled", true);
         return new
         {
+            // Only reminders are routed through BullMQ when enabled — recurring stays in-process.
             reminders = bullEnabled ? "bullmq" : "in-process",
-            recurring = bullEnabled ? "bullmq" : "in-process",
-            overdueSync = "in-process",
+            recurring = recurringEnabled ? "in-process" : "disabled",
+            overdueSync = overdueEnabled ? "in-process" : "disabled",
         };
     }
 }

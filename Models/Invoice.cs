@@ -73,6 +73,14 @@ public class Invoice : ICompanyOwned
     /// <summary>Opaque token for unauthenticated access (URL segment).</summary>
     public string? PublicAccessToken { get; set; }
 
+    /// <summary>UTC expiry for the public link. Null = no expiry while enabled.</summary>
+    public DateTime? PublicLinkExpiresAt { get; set; }
+
+    /// <summary>Anonymous view count (best-effort).</summary>
+    public int PublicLinkViewCount { get; set; }
+
+    public DateTime? PublicLinkLastViewedAt { get; set; }
+
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 

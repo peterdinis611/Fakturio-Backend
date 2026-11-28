@@ -82,4 +82,36 @@ public class PaymentImportTests
             new PaymentImportPreviewRequest("Suma;Datum\n100;01.01.2026"));
         Assert.Equal(System.Net.HttpStatusCode.BadRequest, res.StatusCode);
     }
+
+    [Fact]
+    public async Task Preview_flags_currency_mismatch_and_partial()
+    {
+        await DemoAuth.LoginAsDemoAsync(_client);
+
+        // FA2026002 is Issued (not Paid) so currency/partial statuses can surface.
+        var invoice = await _client.GetFromJsonAsync<InvoiceResponse>(
+            "/api/invoices/by-number/FA2026002",
+            TestJson.Options);
+        Assert.NotNull(invoice);
+        Assert.Equal(InvoiceStatus.Issued, invoice.Status);
+        Assert.False(string.IsNullOrWhiteSpace(invoice.VariableSymbol));
+
+        var half = Math.Round(invoice.Total / 2m, 2);
+        var csv = $"""
+            VS;Suma;Mena;Datum
+            {invoice.VariableSymbol};{invoice.Total.ToString(System.Globalization.CultureInfo.InvariantCulture)};USD;01.01.2026
+            {invoice.VariableSymbol};{half.ToString(System.Globalization.CultureInfo.InvariantCulture)};{invoice.Currency};02.01.2026
+            """;
+
+        var previewRes = await _client.PostAsJsonAsync(
+            "/api/payments/import/preview",
+            new PaymentImportPreviewRequest(csv));
+        Assert.True(previewRes.IsSuccessStatusCode, await previewRes.Content.ReadAsStringAsync());
+        var preview = await previewRes.Content.ReadFromJsonAsync<PaymentImportPreviewResponse>(TestJson.Options);
+        Assert.NotNull(preview);
+        Assert.Equal(1, preview.CurrencyMismatch);
+        Assert.Equal(1, preview.Partial);
+        Assert.Contains(preview.Rows, r => r.MatchStatus == "currency_mismatch");
+        Assert.Contains(preview.Rows, r => r.MatchStatus == "partial");
+    }
 }

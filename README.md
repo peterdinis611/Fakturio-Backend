@@ -48,3 +48,20 @@ Sliding-window policies (process-local; multi-instance fairness needs a later Re
 | `password` | `POST …/password-check` | 5 / 60s | IP |
 
 Health (`/api/health`) is excluded. Configure via `RateLimiting:ApiPermitLimit`, `ApiWindowSeconds`, `PasswordPermitLimit`, etc. Allowed responses may include `X-RateLimit-Limit`; 429 responses include `Retry-After`, `code=rate_limited`, and `X-RateLimit-Remaining: 0`.
+
+Set `RateLimiting:UseRedis=true` (same Redis as Cache/BullMQ) for multi-instance fairness — policies then use a Redis fixed window; otherwise in-memory sliding window (process-local).
+
+### Jobs (health)
+
+| Job | Host |
+| --- | --- |
+| Reminders | BullMQ when `BullMQ:Enabled`, else in-process |
+| Recurring invoices | Always in-process (never BullMQ) |
+| Overdue sync | Always in-process |
+
+### Production checklist — Turnstile + email
+
+1. `TURNSTILE_ENABLED=true` + `TURNSTILE_SECRET` + `TURNSTILE_SITE_KEY` for the API.
+2. Bake the **same** site key into the web image as `NEXT_PUBLIC_TURNSTILE_SITE_KEY` (widget only renders when this is set).
+3. Set `Email__Provider` to `Smtp` or `Resend` with from-address — default `None` throws on send/reminders.
+4. Prefer `RateLimiting__UseRedis=true` when running more than one API replica.

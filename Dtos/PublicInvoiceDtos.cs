@@ -31,7 +31,14 @@ public record PublicInvoiceResponse(
 public record PublicLinkResponse(
     bool Enabled,
     string? Token,
-    string? PublicPath
+    string? PublicPath,
+    DateTime? ExpiresAt = null,
+    int ViewCount = 0,
+    DateTime? LastViewedAt = null
 );
 
-public record SetPublicLinkRequest(bool Enabled);
+public record SetPublicLinkRequest(
+    bool Enabled,
+    /// <summary>Optional TTL in days (1–365). Null keeps previous expiry or no expiry.</summary>
+    int? ExpiresInDays = null
+);

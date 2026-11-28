@@ -45,6 +45,11 @@ public sealed class PaymentImportService(
         "poznamka", "note", "sprava", "popis", "informacia"
     ];
 
+    private static readonly string[] CurrencyHeaders =
+    [
+        "mena", "currency", "ccy", "curr", "měna"
+    ];
+
     public async Task<ServiceResult<PaymentImportPreviewResponse>> PreviewAsync(
         PaymentImportPreviewRequest request,
         CancellationToken ct = default)
@@ -70,6 +75,7 @@ public sealed class PaymentImportService(
         var dateIndex = FindColumn(parsed.Headers, DateHeaders);
         var partyIndex = FindColumn(parsed.Headers, CounterpartyHeaders);
         var noteIndex = FindColumn(parsed.Headers, NoteHeaders);
+        var currencyIndex = FindColumn(parsed.Headers, CurrencyHeaders);
         if (noteIndex == vsIndex)
             noteIndex = -1;
 
@@ -84,7 +90,8 @@ public sealed class PaymentImportService(
                 PaymentImportMatcher.ParseAmount(GetCell(cells, amountIndex)),
                 PaymentImportMatcher.ParseDate(GetCell(cells, dateIndex)),
                 GetCell(cells, partyIndex),
-                GetCell(cells, noteIndex)));
+                GetCell(cells, noteIndex),
+                PaymentImportMatcher.NormalizeCurrency(GetCell(cells, currencyIndex))));
         }
 
         return await PreviewFromRowsAsync(sourceRows, ct);
