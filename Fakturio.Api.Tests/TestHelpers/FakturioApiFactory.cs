@@ -25,6 +25,8 @@ public sealed class FakturioApiFactory : WebApplicationFactory<Program>
         builder.UseSetting("Email:Provider", "Virtual");
         builder.UseSetting("Email:FromAddress", "noreply@localhost");
         builder.UseSetting("Email:FromName", "Fakturio Test");
+        // Keep resilience on in tests (same as Production path); retries stay short via appsettings defaults.
+        builder.UseSetting("HttpResilience:Enabled", "true");
     }
 
     protected override void Dispose(bool disposing)

@@ -53,4 +53,42 @@ public class PublicLinkTests
         var gone = await _client.GetAsync($"/api/public/invoices/{link.Token}");
         Assert.Equal(HttpStatusCode.NotFound, gone.StatusCode);
     }
+
+    [Fact]
+    public async Task Rotate_and_revoke_all_public_links_invalidates_tokens()
+    {
+        await DemoAuth.LoginAsDemoAsync(_client);
+
+        var invoice = await _client.GetFromJsonAsync<InvoiceResponse>(
+            "/api/invoices/by-number/FA2026002",
+            TestJson.Options);
+        Assert.NotNull(invoice);
+
+        var set = await _client.PutAsJsonAsync(
+            $"/api/invoices/{invoice.Id}/public-link",
+            new SetPublicLinkRequest(true, 30));
+        Assert.True(set.IsSuccessStatusCode, await set.Content.ReadAsStringAsync());
+        var before = await set.Content.ReadFromJsonAsync<PublicLinkResponse>(TestJson.Options);
+        Assert.NotNull(before);
+        Assert.True(before.Enabled);
+        Assert.False(string.IsNullOrWhiteSpace(before.Token));
+
+        var rotate = await _client.PostAsync($"/api/invoices/{invoice.Id}/public-link/rotate", null);
+        Assert.True(rotate.IsSuccessStatusCode, await rotate.Content.ReadAsStringAsync());
+        var after = await rotate.Content.ReadFromJsonAsync<PublicLinkResponse>(TestJson.Options);
+        Assert.NotNull(after);
+        Assert.True(after.Enabled);
+        Assert.NotEqual(before.Token, after.Token);
+
+        var oldTokenView = await _client.GetAsync($"/api/public/invoices/{before.Token}");
+        Assert.Equal(HttpStatusCode.NotFound, oldTokenView.StatusCode);
+        var newTokenView = await _client.GetAsync($"/api/public/invoices/{after.Token}");
+        Assert.Equal(HttpStatusCode.OK, newTokenView.StatusCode);
+
+        var revokeAll = await _client.PostAsync("/api/invoices/public-links/revoke-all", null);
+        Assert.True(revokeAll.IsSuccessStatusCode, await revokeAll.Content.ReadAsStringAsync());
+
+        var revokedTokenView = await _client.GetAsync($"/api/public/invoices/{after.Token}");
+        Assert.Equal(HttpStatusCode.NotFound, revokedTokenView.StatusCode);
+    }
 }

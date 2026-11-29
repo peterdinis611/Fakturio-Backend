@@ -35,6 +35,7 @@ using Fakturio.Api.Services.Compliance;
 using Fakturio.Api.Services.Email;
 using Fakturio.Api.Services.Integrations;
 using Fakturio.Api.Services.Banks;
+using Fakturio.Api.Extensions;
 
 namespace Fakturio.Api.Services;
 
@@ -65,8 +66,10 @@ public static class DependencyInjection
 
         var registry = configuration.GetSection(RegistryOptions.SectionName).Get<RegistryOptions>()
             ?? new RegistryOptions();
-        var timeout = TimeSpan.FromSeconds(Math.Clamp(registry.TimeoutSeconds, 5, 60));
+        // Outer HttpClient cap — Polly TotalRequestTimeout owns the real budget (see HttpResilience).
+        var timeout = TimeSpan.FromSeconds(Math.Clamp(registry.TimeoutSeconds * 3, 30, 120));
         var fx = configuration.GetSection(FxOptions.SectionName).Get<FxOptions>() ?? new FxOptions();
+        var fxTimeout = TimeSpan.FromSeconds(Math.Clamp(fx.TimeoutSeconds * 3, 30, 90));
 
         services.AddHttpClient("ares", client =>
         {
@@ -102,18 +105,18 @@ public static class DependencyInjection
         services.AddHttpClient("frankfurter", client =>
         {
             client.BaseAddress = new Uri(EnsureTrailingSlash(fx.FrankfurterBaseUrl));
-            client.Timeout = TimeSpan.FromSeconds(Math.Clamp(fx.TimeoutSeconds, 5, 30));
+            client.Timeout = fxTimeout;
             client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         });
         services.AddHttpClient("cnb", client =>
         {
             client.BaseAddress = new Uri(EnsureTrailingSlash(fx.CnbBaseUrl));
-            client.Timeout = TimeSpan.FromSeconds(Math.Clamp(fx.TimeoutSeconds, 5, 30));
+            client.Timeout = fxTimeout;
         });
         services.AddHttpClient("nbs", client =>
         {
             client.BaseAddress = new Uri(EnsureTrailingSlash(fx.NbsBaseUrl));
-            client.Timeout = TimeSpan.FromSeconds(Math.Clamp(fx.TimeoutSeconds, 5, 30));
+            client.Timeout = fxTimeout;
             client.DefaultRequestHeaders.UserAgent.ParseAdd("Fakturio/1.0");
         });
         services.AddHttpClient("openiban", client =>
@@ -262,13 +265,13 @@ public static class DependencyInjection
         services.AddHttpClient("hibp", client =>
         {
             client.BaseAddress = new Uri(EnsureTrailingSlash(registry.HibpBaseUrl));
-            client.Timeout = TimeSpan.FromSeconds(10);
+            client.Timeout = TimeSpan.FromSeconds(30);
             client.DefaultRequestHeaders.UserAgent.ParseAdd("Fakturio/1.0");
         });
         services.AddHttpClient("exchangerate", client =>
         {
             client.BaseAddress = new Uri(EnsureTrailingSlash(fx.ExchangeRateBaseUrl));
-            client.Timeout = TimeSpan.FromSeconds(Math.Clamp(fx.TimeoutSeconds, 5, 30));
+            client.Timeout = fxTimeout;
             client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         });
         services.AddHttpClient("ecb", client =>
@@ -279,12 +282,12 @@ public static class DependencyInjection
                 ? ecbUri[..ecbUri.IndexOf("/stats/", StringComparison.Ordinal)]
                 : "https://www.ecb.europa.eu";
             client.BaseAddress = new Uri(EnsureTrailingSlash(baseUri));
-            client.Timeout = TimeSpan.FromSeconds(Math.Clamp(fxConfig.TimeoutSeconds, 5, 30));
+            client.Timeout = fxTimeout;
         });
         services.AddHttpClient("turnstile", client =>
         {
             client.BaseAddress = new Uri("https://challenges.cloudflare.com/turnstile/v0/");
-            client.Timeout = TimeSpan.FromSeconds(10);
+            client.Timeout = TimeSpan.FromSeconds(30);
         });
         var emailOpts = configuration.GetSection(EmailOptions.SectionName).Get<EmailOptions>()
             ?? new EmailOptions();
@@ -294,11 +297,14 @@ public static class DependencyInjection
                 string.IsNullOrWhiteSpace(emailOpts.Resend.BaseUrl)
                     ? "https://api.resend.com/"
                     : emailOpts.Resend.BaseUrl));
-            client.Timeout = TimeSpan.FromSeconds(30);
+            client.Timeout = TimeSpan.FromSeconds(60);
             client.DefaultRequestHeaders.Accept.Add(
                 new MediaTypeWithQualityHeaderValue("application/json"));
             client.DefaultRequestHeaders.UserAgent.ParseAdd("Fakturio/1.0");
         });
+
+        // Polly via Microsoft.Extensions.Http.Resilience (retry / timeout / circuit breaker).
+        services.AddOutboundHttpResilience(configuration);
 
         services.AddSingleton<NullEmailSender>();
         services.AddSingleton<VirtualEmailSender>();
