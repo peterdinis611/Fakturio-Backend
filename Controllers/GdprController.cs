@@ -15,11 +15,27 @@ public sealed class GdprController(IGdprService gdpr) : ApiControllerBase
     public async Task<ActionResult> Export(CancellationToken ct)
         => (await gdpr.ExportMyDataAsync(ct)).ToFileResult(this);
 
-    /// <summary>Permanently delete the current user account and all company data.</summary>
+    /// <summary>
+    /// Permanently delete the user. Company data is wiped only for companies where the user is Owner.
+    /// </summary>
     [HttpPost("delete-account")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<ActionResult> DeleteAccount(
         [FromBody] DeleteAccountRequest request,
         CancellationToken ct)
         => (await gdpr.DeleteMyAccountAsync(request, ct)).ToActionResult(this);
+
+    [HttpPost("leave-company")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<ActionResult> LeaveCompany(
+        [FromBody] LeaveCompanyRequest request,
+        CancellationToken ct)
+        => (await gdpr.LeaveCompanyAsync(request, ct)).ToActionResult(this);
+
+    [HttpPost("erase-company")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<ActionResult> EraseCompany(
+        [FromBody] EraseCompanyRequest request,
+        CancellationToken ct)
+        => (await gdpr.EraseCompanyAsync(request, ct)).ToActionResult(this);
 }

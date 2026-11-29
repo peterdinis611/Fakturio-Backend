@@ -4,7 +4,6 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Fakturio.Api.Caching;
 using Fakturio.Api.Common;
-using Fakturio.Api.Configuration;
 using Fakturio.Api.Data;
 using Fakturio.Api.Dtos;
 using Fakturio.Api.Interfaces;
@@ -12,7 +11,6 @@ using Fakturio.Api.Models;
 using Fakturio.Api.Services.Common;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Options;
 
 namespace Fakturio.Api.Services.Gdpr;
 
@@ -23,9 +21,7 @@ public sealed class GdprService(
     ILogoStorageService logos,
     ICacheInvalidator cache,
     IAuditLogService audit,
-    IWebHostEnvironment env,
-    IOptions<AttachmentStorageOptions> attachmentOptions,
-    ILogger<GdprService> logger) : IGdprService
+    IAttachmentBlobStore blobs) : IGdprService
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -269,30 +265,189 @@ public sealed class GdprService(
         DeleteAccountRequest request,
         CancellationToken ct = default)
     {
-        var (userId, companyId) = await tenant.GetAsync(ct);
+        var (userId, _) = await tenant.GetAsync(ct);
         var user = await db.Users.FirstOrDefaultAsync(u => u.Id == userId, ct);
         if (user is null)
             return ServiceResult.NotFound("User not found.", ErrorCodes.NotFound);
 
-        var verify = passwordHasher.VerifyHashedPassword(user, user.PasswordHash, request.Password);
-        if (verify == PasswordVerificationResult.Failed)
+        if (!VerifyPassword(user, request.Password))
             return ServiceResult.Unauthorized("Neplatné heslo.", ErrorCodes.Unauthorized);
 
-        var company = await db.CompanySettings.FirstOrDefaultAsync(c => c.Id == companyId, ct);
-        var logoUrl = company?.LogoUrl;
+        var ownedIds = await OwnedCompanyIdsAsync(userId, ct);
+        var logosToDelete = await db.CompanySettings.AsNoTracking()
+            .Where(c => ownedIds.Contains(c.Id))
+            .Select(c => new { c.Id, c.LogoUrl })
+            .ToListAsync(ct);
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
 
-        await db.Notifications
-            .Where(n => n.UserId == userId || n.CompanyId == companyId)
-            .ExecuteDeleteAsync(ct);
-        await db.NotificationPreferences
-            .Where(p => p.UserId == userId)
-            .ExecuteDeleteAsync(ct);
+        foreach (var companyId in ownedIds)
+            await EraseCompanyDataCoreAsync(companyId, userId, wipeActorAudit: false, ct);
+
+        await db.CompanyMemberships.Where(m => m.UserId == userId).ExecuteDeleteAsync(ct);
+        await db.CompanyInvites.Where(i => i.InvitedByUserId == userId).ExecuteDeleteAsync(ct);
+
+        await db.Notifications.Where(n => n.UserId == userId).ExecuteDeleteAsync(ct);
+        await db.NotificationPreferences.Where(p => p.UserId == userId).ExecuteDeleteAsync(ct);
         await db.ResumeEntries.Where(e => e.UserId == userId).ExecuteDeleteAsync(ct);
         await db.ResumeProfiles.Where(p => p.UserId == userId).ExecuteDeleteAsync(ct);
+        await db.AuditLogs.Where(a => a.ActorUserId == userId).ExecuteDeleteAsync(ct);
 
-        // Break self-FK before bulk invoice delete (RelatedInvoiceId Restrict).
+        db.ChangeTracker.Clear();
+        await db.Users.Where(u => u.Id == userId).ExecuteDeleteAsync(ct);
+        await tx.CommitAsync(ct);
+
+        foreach (var row in logosToDelete)
+        {
+            await cache.InvalidateReportsAsync(row.Id, ct);
+            await cache.InvalidateCompanyAsync(row.Id, ct);
+            await logos.DeleteIfLocalAsync(row.LogoUrl, ct);
+            await blobs.DeleteCompanyPrefixAsync(row.Id, ct);
+        }
+
+        return ServiceResult.Ok(StatusCodes.Status204NoContent);
+    }
+
+    public async Task<ServiceResult> LeaveCompanyAsync(
+        LeaveCompanyRequest request,
+        CancellationToken ct = default)
+    {
+        var (userId, companyId) = await tenant.GetAsync(ct);
+        var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == userId, ct);
+        if (user is null)
+            return ServiceResult.NotFound("User not found.", ErrorCodes.NotFound);
+
+        if (!VerifyPassword(user, request.Password))
+            return ServiceResult.Unauthorized("Neplatné heslo.", ErrorCodes.Unauthorized);
+
+        var membership = await db.CompanyMemberships
+            .FirstOrDefaultAsync(m => m.UserId == userId && m.CompanyId == companyId, ct);
+        if (membership is null)
+            return ServiceResult.BadRequest("Nie si členom tejto firmy.", ErrorCodes.BadRequest);
+
+        if (membership.Role == CompanyRoles.Owner)
+        {
+            var otherOwners = await db.CompanyMemberships.AsNoTracking()
+                .CountAsync(
+                    m => m.CompanyId == companyId
+                         && m.Role == CompanyRoles.Owner
+                         && m.UserId != userId,
+                    ct);
+            if (otherOwners == 0)
+            {
+                return ServiceResult.BadRequest(
+                    "Si jediný Owner — najprv priraď iného Ownera alebo zmaž firmu (erase-company).",
+                    ErrorCodes.BadRequest);
+            }
+        }
+
+        db.CompanyMemberships.Remove(membership);
+        await db.SaveChangesAsync(ct);
+
+        await audit.WriteAsync(
+            AuditAction.CompanyLeft,
+            "Company",
+            companyId,
+            null,
+            "Člen opustil firmu.",
+            companyId,
+            new { userId, role = membership.Role },
+            ct);
+
+        await audit.WriteAsync(
+            AuditAction.MembershipRevoked,
+            "CompanyMembership",
+            membership.Id,
+            null,
+            "Membership revoked (leave).",
+            companyId,
+            new { userId, role = membership.Role, reason = "leave" },
+            ct);
+
+        return ServiceResult.Ok(StatusCodes.Status204NoContent);
+    }
+
+    public async Task<ServiceResult> EraseCompanyAsync(
+        EraseCompanyRequest request,
+        CancellationToken ct = default)
+    {
+        var (userId, companyId) = await tenant.GetAsync(ct);
+        var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == userId, ct);
+        if (user is null)
+            return ServiceResult.NotFound("User not found.", ErrorCodes.NotFound);
+
+        if (!VerifyPassword(user, request.Password))
+            return ServiceResult.Unauthorized("Neplatné heslo.", ErrorCodes.Unauthorized);
+
+        var membership = await db.CompanyMemberships.AsNoTracking()
+            .FirstOrDefaultAsync(m => m.UserId == userId && m.CompanyId == companyId, ct);
+        var isOwner = membership?.Role == CompanyRoles.Owner
+            || await db.CompanySettings.AsNoTracking()
+                .AnyAsync(c => c.Id == companyId && c.UserId == userId, ct);
+
+        if (!isOwner)
+        {
+            return ServiceResult.Fail(
+                "Iba Owner môže zmazať firemné dáta.",
+                StatusCodes.Status403Forbidden,
+                ErrorCodes.Forbidden);
+        }
+
+        var company = await db.CompanySettings.AsNoTracking()
+            .FirstOrDefaultAsync(c => c.Id == companyId, ct);
+        var logoUrl = company?.LogoUrl;
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await EraseCompanyDataCoreAsync(companyId, userId, wipeActorAudit: false, ct);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+
+        await audit.WriteAsync(
+            AuditAction.CompanyErased,
+            "Company",
+            companyId,
+            company?.Name,
+            "Firma a jej dáta zmazané (Owner).",
+            companyId,
+            new { companyId, userId },
+            ct);
+
+        await cache.InvalidateReportsAsync(companyId, ct);
+        await cache.InvalidateCompanyAsync(companyId, ct);
+        await logos.DeleteIfLocalAsync(logoUrl, ct);
+        await blobs.DeleteCompanyPrefixAsync(companyId, ct);
+
+        return ServiceResult.Ok(StatusCodes.Status204NoContent);
+    }
+
+    private async Task<List<Guid>> OwnedCompanyIdsAsync(Guid userId, CancellationToken ct)
+    {
+        var viaRole = await db.CompanyMemberships.AsNoTracking()
+            .Where(m => m.UserId == userId && m.Role == CompanyRoles.Owner)
+            .Select(m => m.CompanyId)
+            .ToListAsync(ct);
+
+        var viaBilling = await db.CompanySettings.AsNoTracking()
+            .Where(c => c.UserId == userId)
+            .Select(c => c.Id)
+            .ToListAsync(ct);
+
+        return viaRole.Concat(viaBilling).Distinct().ToList();
+    }
+
+    private async Task EraseCompanyDataCoreAsync(
+        Guid companyId,
+        Guid actorUserId,
+        bool wipeActorAudit,
+        CancellationToken ct)
+    {
+        await db.CompanyInvites.Where(i => i.CompanyId == companyId).ExecuteDeleteAsync(ct);
+        await db.CompanyMemberships.Where(m => m.CompanyId == companyId).ExecuteDeleteAsync(ct);
+
+        await db.Notifications
+            .Where(n => n.CompanyId == companyId)
+            .ExecuteDeleteAsync(ct);
+
         await db.Invoices
             .Where(i => i.CompanyId == companyId && i.RelatedInvoiceId != null)
             .ExecuteUpdateAsync(s => s.SetProperty(i => i.RelatedInvoiceId, (Guid?)null), ct);
@@ -336,40 +491,24 @@ public sealed class GdprService(
         await db.ServiceCatalogItems.Where(s => s.CompanyId == companyId).ExecuteDeleteAsync(ct);
         await db.Notes.Where(n => n.CompanyId == companyId).ExecuteDeleteAsync(ct);
         await db.Customers.Where(c => c.CompanyId == companyId).ExecuteDeleteAsync(ct);
-        await db.AuditLogs
-            .Where(a => a.CompanyId == companyId || a.ActorUserId == userId)
-            .ExecuteDeleteAsync(ct);
 
-        if (company is not null)
-            db.CompanySettings.Remove(company);
+        if (wipeActorAudit)
+        {
+            await db.AuditLogs
+                .Where(a => a.CompanyId == companyId || a.ActorUserId == actorUserId)
+                .ExecuteDeleteAsync(ct);
+        }
+        else
+        {
+            await db.AuditLogs.Where(a => a.CompanyId == companyId).ExecuteDeleteAsync(ct);
+        }
 
-        db.Users.Remove(user);
-        await db.SaveChangesAsync(ct);
-        await tx.CommitAsync(ct);
-
-        await cache.InvalidateReportsAsync(companyId, ct);
-        await cache.InvalidateCompanyAsync(companyId, ct);
-        await logos.DeleteIfLocalAsync(logoUrl, ct);
-        DeleteCompanyAttachmentFolder(companyId);
-
-        return ServiceResult.Ok(StatusCodes.Status204NoContent);
+        await db.CompanySettings.Where(c => c.Id == companyId).ExecuteDeleteAsync(ct);
     }
 
-    private void DeleteCompanyAttachmentFolder(Guid companyId)
-    {
-        try
-        {
-            var root = attachmentOptions.Value.RootPath;
-            var basePath = Path.IsPathRooted(root) ? root : Path.Combine(env.ContentRootPath, root);
-            var dir = Path.Combine(basePath, "attachments", companyId.ToString("N"));
-            if (Directory.Exists(dir))
-                Directory.Delete(dir, recursive: true);
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "Failed to delete attachment folder for company {CompanyId}", companyId);
-        }
-    }
+    private bool VerifyPassword(AppUser user, string password) =>
+        passwordHasher.VerifyHashedPassword(user, user.PasswordHash, password)
+            != PasswordVerificationResult.Failed;
 
     private static void WriteEntry(ZipArchive zip, string name, byte[] content)
     {

@@ -30,4 +30,14 @@ public sealed class PaymentImportController(IPaymentImportService import) : ApiC
         [FromQuery] DateOnly to,
         CancellationToken ct)
         => (await import.PreviewFioAsync(from, to, ct)).ToActionResult(this);
+
+    [HttpGet("psd2/preview")]
+    [HttpPost("psd2/preview")]
+    [ProducesResponseType(typeof(PaymentImportPreviewResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status501NotImplemented)]
+    public async Task<ActionResult<PaymentImportPreviewResponse>> PreviewPsd2(
+        [FromQuery] DateOnly from,
+        [FromQuery] DateOnly to,
+        CancellationToken ct)
+        => (await import.PreviewPsd2Async(from, to, ct)).ToActionResult(this);
 }

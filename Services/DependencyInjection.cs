@@ -52,6 +52,7 @@ public static class DependencyInjection
         services.Configure<FxOptions>(configuration.GetSection(FxOptions.SectionName));
         services.Configure<TurnstileOptions>(configuration.GetSection(TurnstileOptions.SectionName));
         services.Configure<BankingOptions>(configuration.GetSection(BankingOptions.SectionName));
+        services.Configure<PeppolOptions>(configuration.GetSection(PeppolOptions.SectionName));
         services.Configure<LogoStorageOptions>(configuration.GetSection(LogoStorageOptions.SectionName));
         services.Configure<AttachmentStorageOptions>(configuration.GetSection(AttachmentStorageOptions.SectionName));
         services.Configure<AdminOptions>(configuration.GetSection(AdminOptions.SectionName));
@@ -370,6 +371,7 @@ public static class DependencyInjection
         services.AddSingleton<IEmailTypoHintService, EmailTypoHintService>();
         services.AddSingleton<ITurnstileVerifier, TurnstileVerifier>();
         services.AddScoped<IPeppolDirectoryService, PeppolDirectoryService>();
+        services.AddScoped<IPeppolSendService, PeppolSendService>();
 
         services.AddHostedService<OverdueSyncBackgroundService>();
         services.AddScoped<INotificationService, NotificationService>();
@@ -388,6 +390,13 @@ public static class DependencyInjection
         services.AddScoped<IInvoicePublicLinkService, InvoicePublicLinkService>();
         services.AddScoped<IPublicInvoiceService, PublicInvoiceService>();
         services.AddScoped<IInvoiceAttachmentService, InvoiceAttachmentService>();
+        services.AddScoped<ICompanyInviteService, CompanyInviteService>();
+        var attachmentProvider = configuration.GetSection(AttachmentStorageOptions.SectionName)
+            .GetValue<string>("Provider") ?? "Local";
+        if (string.Equals(attachmentProvider, "S3", StringComparison.OrdinalIgnoreCase))
+            services.AddSingleton<IAttachmentBlobStore, S3AttachmentBlobStore>();
+        else
+            services.AddSingleton<IAttachmentBlobStore, LocalAttachmentBlobStore>();
         services.AddScoped<ICustomerService, CustomerService>();
         services.AddScoped<ISearchService, SearchService>();
 

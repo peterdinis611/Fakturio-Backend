@@ -18,4 +18,13 @@ public interface IAuthService
     Task<ServiceResult<HubTokenResponse>> CreateHubTokenAsync(
         Guid userId,
         CancellationToken ct = default);
+
+    Task<ServiceResult<IReadOnlyList<CompanyMembershipResponse>>> ListCompaniesAsync(
+        Guid userId,
+        CancellationToken ct = default);
+
+    Task<ServiceResult<AuthResponse>> SwitchCompanyAsync(
+        Guid userId,
+        Guid companyId,
+        CancellationToken ct = default);
 }

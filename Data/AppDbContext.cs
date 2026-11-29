@@ -10,6 +10,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<InvoiceItem> InvoiceItems => Set<InvoiceItem>();
     public DbSet<InvoiceAttachment> InvoiceAttachments => Set<InvoiceAttachment>();
     public DbSet<CompanySettings> CompanySettings => Set<CompanySettings>();
+    public DbSet<CompanyMembership> CompanyMemberships => Set<CompanyMembership>();
+    public DbSet<CompanyInvite> CompanyInvites => Set<CompanyInvite>();
     public DbSet<ServiceCatalogItem> ServiceCatalogItems => Set<ServiceCatalogItem>();
     public DbSet<ResumeProfile> ResumeProfiles => Set<ResumeProfile>();
     public DbSet<ResumeEntry> ResumeEntries => Set<ResumeEntry>();
@@ -310,6 +312,44 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             entity.HasKey(p => p.Id);
             entity.Property(p => p.UserId).IsRequired();
             entity.HasIndex(p => p.UserId).IsUnique();
+        });
+
+        modelBuilder.Entity<CompanyMembership>(entity =>
+        {
+            entity.HasKey(m => m.Id);
+            entity.Property(m => m.UserId).IsRequired();
+            entity.Property(m => m.CompanyId).IsRequired();
+            entity.Property(m => m.Role).HasMaxLength(32).IsRequired();
+            entity.HasIndex(m => m.CompanyId);
+            entity.HasIndex(m => new { m.UserId, m.CompanyId }).IsUnique();
+            entity.HasOne(m => m.User)
+                .WithMany()
+                .HasForeignKey(m => m.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(m => m.Company)
+                .WithMany()
+                .HasForeignKey(m => m.CompanyId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<CompanyInvite>(entity =>
+        {
+            entity.HasKey(i => i.Id);
+            entity.Property(i => i.CompanyId).IsRequired();
+            entity.Property(i => i.InvitedByUserId).IsRequired();
+            entity.Property(i => i.Email).HasMaxLength(200).IsRequired();
+            entity.Property(i => i.Role).HasMaxLength(32).IsRequired();
+            entity.Property(i => i.Token).HasMaxLength(64).IsRequired();
+            entity.HasIndex(i => i.Token).IsUnique();
+            entity.HasIndex(i => new { i.CompanyId, i.Email });
+            entity.HasOne(i => i.Company)
+                .WithMany()
+                .HasForeignKey(i => i.CompanyId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(i => i.InvitedByUser)
+                .WithMany()
+                .HasForeignKey(i => i.InvitedByUserId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
     }
 }

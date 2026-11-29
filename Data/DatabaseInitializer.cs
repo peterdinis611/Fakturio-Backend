@@ -1,3 +1,4 @@
+using Fakturio.Api.Services.Search;
 using Microsoft.EntityFrameworkCore;
 
 namespace Fakturio.Api.Data;
@@ -18,13 +19,17 @@ public static class DatabaseInitializer
             await EnsureHistoryTableAsync(db, ct);
             foreach (var migrationId in pending)
                 await InsertHistoryAsync(db, migrationId, ct);
+            await SqliteFtsBootstrap.EnsureAsync(db, ct);
             return;
         }
 
         // Nothing to apply — skip MigrateAsync. On SQLite it can still block for a long
         // time when another process (watch/ef/duplicate API) holds the write lock.
         if (pending.Count == 0)
+        {
+            await SqliteFtsBootstrap.EnsureAsync(db, ct);
             return;
+        }
 
         // SQLite can block forever if another process holds the DB lock.
         // Fail fast so the host does not hang silently during startup.
@@ -39,6 +44,8 @@ public static class DatabaseInitializer
             throw new TimeoutException(
                 "Database migration timed out after 30s. Another process may be locking fakturio.db.");
         }
+
+        await SqliteFtsBootstrap.EnsureAsync(db, ct);
     }
 
     private static async Task<bool> HasLegacySchemaAsync(AppDbContext db, CancellationToken ct)

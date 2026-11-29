@@ -58,6 +58,32 @@ public sealed class AuthController(IAuthService auth) : ApiControllerBase
         return (await auth.CreateHubTokenAsync(userId.Value, ct)).ToActionResult(this);
     }
 
+    [Authorize]
+    [HttpGet("companies")]
+    [ProducesResponseType(typeof(IReadOnlyList<CompanyMembershipResponse>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<IReadOnlyList<CompanyMembershipResponse>>> Companies(CancellationToken ct)
+    {
+        var userId = GetUserId();
+        if (userId is null)
+            return Unauthorized();
+
+        return (await auth.ListCompaniesAsync(userId.Value, ct)).ToActionResult(this);
+    }
+
+    [Authorize]
+    [HttpPost("switch-company")]
+    [ProducesResponseType(typeof(AuthResponse), StatusCodes.Status200OK)]
+    public async Task<ActionResult<AuthResponse>> SwitchCompany(
+        [FromBody] SwitchCompanyRequest request,
+        CancellationToken ct)
+    {
+        var userId = GetUserId();
+        if (userId is null)
+            return Unauthorized();
+
+        return (await auth.SwitchCompanyAsync(userId.Value, request.CompanyId, ct)).ToActionResult(this);
+    }
+
     private Guid? GetUserId()
     {
         var raw = User.FindFirstValue(ClaimTypes.NameIdentifier)

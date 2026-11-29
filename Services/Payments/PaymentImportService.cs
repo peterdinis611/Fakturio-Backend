@@ -16,7 +16,8 @@ public sealed class PaymentImportService(
     ITenantContext tenant,
     IInvoiceService invoices,
     IAuditLogService audit,
-    IFioBankService fio) : IPaymentImportService
+    IFioBankService fio,
+    Psd2SandboxPaymentImport psd2) : IPaymentImportService
 {
     private const decimal AmountTolerance = 0.05m;
 
@@ -112,6 +113,26 @@ public sealed class PaymentImportService(
         if (fetch.Data.Count == 0)
             return ServiceResult<PaymentImportPreviewResponse>.BadRequest(
                 "FIO period contains no transactions.",
+                ErrorCodes.BadRequest);
+
+        return await PreviewFromRowsAsync(fetch.Data, ct);
+    }
+
+    public async Task<ServiceResult<PaymentImportPreviewResponse>> PreviewPsd2Async(
+        DateOnly from,
+        DateOnly to,
+        CancellationToken ct = default)
+    {
+        var fetch = await psd2.FetchTransactionsAsync(from, to, ct);
+        if (!fetch.Success || fetch.Data is null)
+            return ServiceResult<PaymentImportPreviewResponse>.Fail(
+                fetch.Error!,
+                fetch.StatusCode,
+                fetch.ErrorCode);
+
+        if (fetch.Data.Count == 0)
+            return ServiceResult<PaymentImportPreviewResponse>.BadRequest(
+                "PSD2 period contains no transactions.",
                 ErrorCodes.BadRequest);
 
         return await PreviewFromRowsAsync(fetch.Data, ct);

@@ -17,8 +17,18 @@ public record LoginRequest(
 public record AuthResponse(
     string AccessToken,
     DateTime ExpiresAt,
-    UserResponse User
+    UserResponse User,
+    Guid? ActiveCompanyId = null
 );
+
+public record CompanyMembershipResponse(
+    Guid CompanyId,
+    string Name,
+    string Role,
+    bool IsOwner
+);
+
+public record SwitchCompanyRequest(Guid CompanyId);
 
 public record HubTokenResponse(
     string AccessToken,

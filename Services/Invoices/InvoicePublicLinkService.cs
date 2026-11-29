@@ -106,6 +106,73 @@ public sealed class InvoicePublicLinkService(
             invoice.PublicLinkLastViewedAt));
     }
 
+    public async Task<ServiceResult<PublicLinkResponse>> RotateAsync(
+        Guid invoiceId,
+        CancellationToken ct = default)
+    {
+        var companyId = await tenant.GetCompanyIdAsync(ct);
+        var invoice = await db.Invoices
+            .FirstOrDefaultAsync(i => i.Id == invoiceId && i.CompanyId == companyId, ct);
+
+        if (invoice is null)
+            return ServiceResult<PublicLinkResponse>.NotFound("Invoice not found.", ErrorCodes.InvoiceNotFound);
+
+        if (!invoice.PublicLinkEnabled || string.IsNullOrWhiteSpace(invoice.PublicAccessToken))
+            return ServiceResult<PublicLinkResponse>.BadRequest(
+                "Public link is not enabled.",
+                ErrorCodes.BadRequest);
+
+        invoice.PublicAccessToken = GenerateToken();
+        invoice.PublicLinkViewCount = 0;
+        invoice.PublicLinkLastViewedAt = null;
+        invoice.UpdatedAt = DateTime.UtcNow;
+        await db.SaveChangesAsync(ct);
+
+        await audit.WriteAsync(
+            AuditAction.PublicLinkRotated,
+            "Invoice",
+            invoice.Id,
+            invoice.Number,
+            "Verejný odkaz rotovaný (nový token).",
+            companyId,
+            new { invoice.PublicLinkExpiresAt },
+            ct);
+
+        return ServiceResult<PublicLinkResponse>.Ok(ToResponse(
+            true,
+            invoice.PublicAccessToken,
+            invoice.PublicLinkExpiresAt,
+            invoice.PublicLinkViewCount,
+            invoice.PublicLinkLastViewedAt));
+    }
+
+    public async Task<ServiceResult<RevokeAllPublicLinksResponse>> RevokeAllAsync(
+        CancellationToken ct = default)
+    {
+        var companyId = await tenant.GetCompanyIdAsync(ct);
+        var count = await db.Invoices
+            .Where(i => i.CompanyId == companyId && i.PublicLinkEnabled)
+            .ExecuteUpdateAsync(
+                s => s
+                    .SetProperty(i => i.PublicLinkEnabled, false)
+                    .SetProperty(i => i.PublicAccessToken, (string?)null)
+                    .SetProperty(i => i.PublicLinkExpiresAt, (DateTime?)null)
+                    .SetProperty(i => i.UpdatedAt, DateTime.UtcNow),
+                ct);
+
+        await audit.WriteAsync(
+            AuditAction.PublicLinksRevokedAll,
+            "Company",
+            companyId,
+            null,
+            $"Zrušených verejných odkazov: {count}.",
+            companyId,
+            new { count },
+            ct);
+
+        return ServiceResult<RevokeAllPublicLinksResponse>.Ok(new RevokeAllPublicLinksResponse(count));
+    }
+
     internal static bool IsExpired(DateTime? expiresAt) =>
         expiresAt is { } exp && exp <= DateTime.UtcNow;
 

@@ -61,7 +61,18 @@ Set `RateLimiting:UseRedis=true` (same Redis as Cache/BullMQ) for multi-instance
 
 ### Production checklist — Turnstile + email
 
+Production **fails fast at startup** unless `Security:AllowInsecureProductionDefaults=true` (local compose only):
+
 1. `TURNSTILE_ENABLED=true` + `TURNSTILE_SECRET` + `TURNSTILE_SITE_KEY` for the API.
-2. Bake the **same** site key into the web image as `NEXT_PUBLIC_TURNSTILE_SITE_KEY` (widget only renders when this is set).
-3. Set `Email__Provider` to `Smtp` or `Resend` with from-address — default `None` throws on send/reminders.
-4. Prefer `RateLimiting__UseRedis=true` when running more than one API replica.
+2. Bake the **same** site key into the web image as `NEXT_PUBLIC_TURNSTILE_SITE_KEY`.
+3. `Email__Provider` = `Smtp` or `Resend` with `FromAddress` + credentials.
+4. Prefer `RateLimiting__UseRedis=true` with more than one API replica.
+
+### Database
+
+- Default: `Database:Provider=Sqlite` + `ConnectionStrings:Default=Data Source=…`.
+- Postgres: set `Database:Provider=Postgres` and a Npgsql connection string. Optional compose profile: `docker compose --profile postgres up` (wire `ConnectionStrings__Default` to the postgres service).
+
+### Multi-company
+
+Membership table + JWT `company_id` + `GET /api/auth/companies` / `POST /api/auth/switch-company`. See `docs/MULTI_COMPANY.md`.

@@ -6,6 +6,7 @@ using Fakturio.Api.Interfaces;
 using Fakturio.Api.Mapping;
 using Fakturio.Api.Models;
 using Fakturio.Api.Services.Common;
+using Fakturio.Api.Services.Search;
 using Fakturio.Api.Validation;
 using Microsoft.EntityFrameworkCore;
 
@@ -31,11 +32,10 @@ public class CustomerService(
 
         if (term is not null)
         {
-            query = query.Where(c =>
-                c.Name.Contains(term) ||
-                (c.Ico != null && c.Ico.Contains(term)) ||
-                (c.Email != null && c.Email.Contains(term)) ||
-                (c.City != null && c.City.Contains(term)));
+            var ids = await FullTextIdQuery.CustomerIdsAsync(db, companyId, term, 500, ct);
+            query = ids.Count > 0
+                ? query.Where(c => ids.Contains(c.Id))
+                : query.Where(_ => false);
         }
 
         var totalCount = await query.CountAsync(ct);
@@ -70,10 +70,10 @@ public class CustomerService(
         var query = db.Customers.AsNoTracking().Where(c => c.CompanyId == companyId);
         if (term is not null)
         {
-            query = query.Where(c =>
-                c.Name.Contains(term) ||
-                (c.Ico != null && c.Ico.Contains(term)) ||
-                (c.City != null && c.City.Contains(term)));
+            var ids = await FullTextIdQuery.CustomerIdsAsync(db, companyId, term, limit, ct);
+            query = ids.Count > 0
+                ? query.Where(c => ids.Contains(c.Id))
+                : query.Where(_ => false);
         }
 
         var items = await query

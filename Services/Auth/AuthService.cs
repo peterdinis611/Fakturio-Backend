@@ -67,7 +67,7 @@ public sealed class AuthService(
         db.Users.Add(user);
         await db.SaveChangesAsync(ct);
 
-        return ServiceResult<AuthResponse>.Created(BuildAuthResponse(user));
+        return ServiceResult<AuthResponse>.Created(await BuildAuthResponseAsync(user, ct));
     }
 
     public async Task<ServiceResult<AuthResponse>> LoginAsync(
@@ -144,7 +144,7 @@ public sealed class AuthService(
                 ct);
         }
 
-        return ServiceResult<AuthResponse>.Ok(BuildAuthResponse(user));
+        return ServiceResult<AuthResponse>.Ok(await BuildAuthResponseAsync(user, ct));
     }
 
     public async Task<UserResponse?> GetMeAsync(Guid userId, CancellationToken ct = default)
@@ -166,17 +166,96 @@ public sealed class AuthService(
                 "Neautorizovaný prístup.",
                 ErrorCodes.Unauthorized);
 
-        var (token, expires) = tokens.CreateHubToken(user);
+        var companyId = await ResolvePrimaryCompanyIdAsync(userId, ct);
+        var (token, expires) = tokens.CreateHubToken(user, companyId);
         return ServiceResult<HubTokenResponse>.Ok(new HubTokenResponse(token, expires));
     }
 
-    private AuthResponse BuildAuthResponse(AppUser user)
+    public async Task<ServiceResult<IReadOnlyList<CompanyMembershipResponse>>> ListCompaniesAsync(
+        Guid userId,
+        CancellationToken ct = default)
     {
-        var (token, expires) = tokens.CreateToken(user);
+        var rows = await db.CompanyMemberships.AsNoTracking()
+            .Where(m => m.UserId == userId)
+            .Join(
+                db.CompanySettings.AsNoTracking(),
+                m => m.CompanyId,
+                c => c.Id,
+                (m, c) => new
+                {
+                    c.Id,
+                    c.Name,
+                    m.Role,
+                    IsOwner = c.UserId == userId,
+                })
+            .OrderByDescending(r => r.IsOwner)
+            .ThenBy(r => r.Name)
+            .ToListAsync(ct);
+
+        return ServiceResult<IReadOnlyList<CompanyMembershipResponse>>.Ok(
+            rows.Select(r => new CompanyMembershipResponse(r.Id, r.Name, r.Role, r.IsOwner)).ToList());
+    }
+
+    public async Task<ServiceResult<AuthResponse>> SwitchCompanyAsync(
+        Guid userId,
+        Guid companyId,
+        CancellationToken ct = default)
+    {
+        var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == userId, ct);
+        if (user is null)
+            return ServiceResult<AuthResponse>.Unauthorized(
+                "Neautorizovaný prístup.",
+                ErrorCodes.Unauthorized);
+
+        var member = await db.CompanyMemberships.AsNoTracking()
+            .FirstOrDefaultAsync(m => m.UserId == userId && m.CompanyId == companyId, ct);
+        if (member is null)
+            return ServiceResult<AuthResponse>.Fail(
+                "Nemáš prístup k tejto firme.",
+                StatusCodes.Status403Forbidden,
+                ErrorCodes.Forbidden);
+
+        await audit.WriteAsync(
+            AuditAction.CompanySwitched,
+            "Company",
+            companyId,
+            null,
+            "Prepnutie aktívnej firmy.",
+            companyId,
+            new { companyId, role = member.Role },
+            ct);
+
+        return ServiceResult<AuthResponse>.Ok(await BuildAuthResponseAsync(user, ct, companyId));
+    }
+
+    private async Task<AuthResponse> BuildAuthResponseAsync(
+        AppUser user,
+        CancellationToken ct,
+        Guid? companyId = null)
+    {
+        companyId ??= await ResolvePrimaryCompanyIdAsync(user.Id, ct);
+        var (token, expires) = tokens.CreateToken(user, companyId);
         return new AuthResponse(
             token,
             expires,
-            UserMapper.ToResponse(user, adminAccess.IsAdminEmail(user.Email)));
+            UserMapper.ToResponse(user, adminAccess.IsAdminEmail(user.Email)),
+            companyId);
+    }
+
+    private async Task<Guid?> ResolvePrimaryCompanyIdAsync(Guid userId, CancellationToken ct)
+    {
+        var owned = await db.CompanySettings.AsNoTracking()
+            .Where(c => c.UserId == userId)
+            .Select(c => (Guid?)c.Id)
+            .FirstOrDefaultAsync(ct);
+        if (owned is not null)
+            return owned;
+
+        return await db.CompanyMemberships.AsNoTracking()
+            .Where(m => m.UserId == userId)
+            .OrderBy(m => m.CreatedAt)
+            .Select(m => (Guid?)m.CompanyId)
+            .FirstOrDefaultAsync(ct);
     }
 
     private static string? NormalizeEmail(string? email) =>

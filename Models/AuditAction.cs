@@ -31,4 +31,13 @@ public enum AuditAction
     PublicLinkDisabled = 26,
     PublicLinkViewed = 27,
     CompanySwitched = 28,
+    PeppolSandboxQueued = 29,
+    PublicLinkRotated = 30,
+    PublicLinksRevokedAll = 31,
+    MembershipGranted = 32,
+    MembershipRevoked = 33,
+    CompanyInviteSent = 34,
+    CompanyInviteAccepted = 35,
+    CompanyLeft = 36,
+    CompanyErased = 37,
 }

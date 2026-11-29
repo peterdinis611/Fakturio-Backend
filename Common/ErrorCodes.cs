@@ -8,6 +8,7 @@ public static class ErrorCodes
     public const string Unauthorized = "unauthorized";
     public const string Forbidden = "forbidden";
     public const string Validation = "validation_failed";
+    public const string NotImplemented = "not_implemented";
 
     public const string CustomerNotFound = "customer_not_found";
     public const string DuplicateIco = "duplicate_ico";

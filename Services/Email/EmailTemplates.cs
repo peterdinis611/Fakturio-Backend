@@ -113,6 +113,32 @@ internal static class EmailTemplates
         return (html, text);
     }
 
+    public static (string Html, string Text, string Subject) CompanyInvite(
+        string companyName,
+        string role,
+        string acceptUrl,
+        string inviterName)
+    {
+        var subject = $"Pozvánka do {companyName}";
+        var html =
+            $"""
+             <div style="font-family:Georgia,serif;color:#1a1a1a;line-height:1.5">
+             <p>Dobrý deň,</p>
+             <p><strong>{WebUtility.HtmlEncode(inviterName)}</strong> ťa pozýva do firmy
+             <strong>{WebUtility.HtmlEncode(companyName)}</strong> ako <em>{WebUtility.HtmlEncode(role)}</em>.</p>
+             <p><a href="{WebUtility.HtmlEncode(acceptUrl)}" style="color:#0b5fff">Prijať pozvánku</a></p>
+             <p style="color:#666;font-size:13px">Odkaz platí 7 dní.</p>
+             </div>
+             """;
+        var text =
+            $"""
+             {inviterName} ťa pozýva do firmy {companyName} ako {role}.
+             Prijať: {acceptUrl}
+             Odkaz platí 7 dní.
+             """;
+        return (html, text, subject);
+    }
+
     private static void Row(StringBuilder sb, string label, string value)
     {
         sb.Append("<tr>");

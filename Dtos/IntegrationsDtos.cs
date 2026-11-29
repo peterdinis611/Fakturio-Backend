@@ -281,6 +281,19 @@ public record PeppolLookupResponse(
     string Source
 );
 
+public record PeppolSendRequest(
+    Guid InvoiceId,
+    string? ParticipantId = null
+);
+
+public record PeppolSendResponse(
+    Guid MessageId,
+    Guid InvoiceId,
+    string Status,
+    string Mode,
+    string Detail
+);
+
 public record BankCodeLookupResponse(
     string Code,
     string Country,

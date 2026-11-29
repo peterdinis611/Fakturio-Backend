@@ -14,6 +14,11 @@ public interface IPaymentImportService
         DateOnly to,
         CancellationToken ct = default);
 
+    Task<ServiceResult<PaymentImportPreviewResponse>> PreviewPsd2Async(
+        DateOnly from,
+        DateOnly to,
+        CancellationToken ct = default);
+
     Task<ServiceResult<PaymentImportConfirmResponse>> ConfirmAsync(
         PaymentImportConfirmRequest request,
         CancellationToken ct = default);

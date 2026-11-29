@@ -111,9 +111,16 @@ try
 
     var connectionString = builder.Configuration.GetConnectionString("Default")
         ?? "Data Source=fakturio.db";
+    var dbProvider = builder.Configuration.GetValue<string>("Database:Provider") ?? "Sqlite";
 
     builder.Services.AddDbContext<AppDbContext>(options =>
-        options.UseSqlite(connectionString));
+    {
+        if (string.Equals(dbProvider, "Postgres", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(dbProvider, "PostgreSQL", StringComparison.OrdinalIgnoreCase))
+            options.UseNpgsql(connectionString);
+        else
+            options.UseSqlite(connectionString);
+    });
 
     var app = builder.Build();
 

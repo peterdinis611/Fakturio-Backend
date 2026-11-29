@@ -6,6 +6,7 @@ using Fakturio.Api.Interfaces;
 using Fakturio.Api.Mapping;
 using Fakturio.Api.Models;
 using Fakturio.Api.Services.Common;
+using Fakturio.Api.Services.Search;
 using Microsoft.EntityFrameworkCore;
 
 namespace Fakturio.Api.Services.Invoices;
@@ -63,12 +64,20 @@ public class InvoiceService(
 
         if (search is not null)
         {
-            invoices = invoices.Where(i =>
-                i.Number.Contains(search) ||
-                i.CustomerName.Contains(search) ||
-                (i.VariableSymbol != null && i.VariableSymbol.Contains(search)) ||
-                (i.CustomerIco != null && i.CustomerIco.Contains(search)) ||
-                (i.RelatedInvoiceNumber != null && i.RelatedInvoiceNumber.Contains(search)));
+            var ids = await FullTextIdQuery.InvoiceIdsAsync(db, companyId, search, 500, ct);
+            invoices = ids.Count > 0
+                ? invoices.Where(i => ids.Contains(i.Id)
+                    || (i.RelatedInvoiceNumber != null
+                        && EF.Functions.Like(
+                            i.RelatedInvoiceNumber,
+                            "%" + LikeEscape.Escape(search) + "%",
+                            "\\")))
+                : invoices.Where(i =>
+                    i.RelatedInvoiceNumber != null
+                    && EF.Functions.Like(
+                        i.RelatedInvoiceNumber,
+                        "%" + LikeEscape.Escape(search) + "%",
+                        "\\"));
         }
 
         var totalCount = await invoices.CountAsync(ct);

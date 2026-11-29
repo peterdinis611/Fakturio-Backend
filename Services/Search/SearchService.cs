@@ -31,139 +31,141 @@ public class SearchService(AppDbContext db, ITenantContext tenant) : ISearchServ
 
         var (page, limit) = ServiceGuards.NormalizePaging(1, request.Limit, maxPageSize: 50);
         var term = request.Query.Trim();
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var hits = new List<SearchHitResponse>();
+        var companyId = await tenant.GetCompanyIdAsync(ct);
 
         if (types.HasFlag(SearchEntityType.Customers))
         {
-            var companyId = await tenant.GetCompanyIdAsync(ct);
-            var customers = await db.Customers.Where(c => c.CompanyId == companyId)
-                .AsNoTracking()
-                .Where(c =>
-                    c.Name.Contains(term) ||
-                    (c.Ico != null && c.Ico.Contains(term)) ||
-                    (c.Email != null && c.Email.Contains(term)) ||
-                    (c.City != null && c.City.Contains(term)) ||
-                    (c.Dic != null && c.Dic.Contains(term)))
-                .OrderBy(c => c.Name)
-                .Take(limit)
-                .ToListAsync(ct);
-
-            hits.AddRange(customers.Select(c => new SearchHitResponse(
-                "customer",
-                c.Id,
-                c.Name,
-                FormatCustomerSubtitle(c),
-                null,
-                c.Email,
-                c.Ico,
-                null,
-                null,
-                null,
-                null,
-                ScoreCustomer(c, term))));
+            var ids = await FullTextIdQuery.CustomerIdsAsync(db, companyId, term, limit, ct);
+            if (ids.Count > 0)
+            {
+                var customers = await db.Customers.AsNoTracking()
+                    .Where(c => ids.Contains(c.Id))
+                    .ToListAsync(ct);
+                var order = ids.Select((id, i) => (id, i)).ToDictionary(x => x.id, x => x.i);
+                hits.AddRange(customers
+                    .OrderBy(c => order.GetValueOrDefault(c.Id, int.MaxValue))
+                    .Select(c => new SearchHitResponse(
+                        "customer",
+                        c.Id,
+                        c.Name,
+                        FormatCustomerSubtitle(c),
+                        null,
+                        c.Email,
+                        c.Ico,
+                        null,
+                        null,
+                        null,
+                        null,
+                        ScoreCustomer(c, term))));
+            }
         }
 
         if (types.HasFlag(SearchEntityType.Invoices))
         {
-            var companyId = await tenant.GetCompanyIdAsync(ct);
-            var invoices = db.Invoices.AsNoTracking().Where(i => i.CompanyId == companyId);
+            var ids = await FullTextIdQuery.InvoiceIdsAsync(db, companyId, term, limit * 2, ct);
+            if (ids.Count > 0)
+            {
+                var invoices = db.Invoices.AsNoTracking()
+                    .Where(i => ids.Contains(i.Id));
 
-            if (request.InvoiceStatus.HasValue)
-                invoices = invoices.Where(i => i.Status == request.InvoiceStatus.Value);
+                if (request.InvoiceStatus.HasValue)
+                    invoices = invoices.Where(i => i.Status == request.InvoiceStatus.Value);
 
-            var matched = await invoices
-                .Where(i =>
-                    i.Number.Contains(term) ||
-                    i.CustomerName.Contains(term) ||
-                    (i.VariableSymbol != null && i.VariableSymbol.Contains(term)) ||
-                    (i.CustomerIco != null && i.CustomerIco.Contains(term)) ||
-                    (i.Notes != null && i.Notes.Contains(term)))
-                .OrderByDescending(i => i.IssueDate)
-                .ThenByDescending(i => i.CreatedAt)
-                .Take(limit)
-                .ToListAsync(ct);
+                var matched = await invoices
+                    .OrderByDescending(i => i.IssueDate)
+                    .ThenByDescending(i => i.CreatedAt)
+                    .Take(limit)
+                    .ToListAsync(ct);
 
-            hits.AddRange(matched.Select(i => new SearchHitResponse(
-                "invoice",
-                i.Id,
-                i.Number,
-                $"{i.CustomerName} · {i.Status}",
-                i.Number,
-                i.CustomerEmail,
-                i.CustomerIco,
-                i.Status,
-                i.Total,
-                i.Currency,
-                i.IssueDate,
-                ScoreInvoice(i, term))));
+                hits.AddRange(matched.Select(i => new SearchHitResponse(
+                    "invoice",
+                    i.Id,
+                    i.Number,
+                    $"{i.CustomerName} · {i.Status}",
+                    i.Number,
+                    i.CustomerEmail,
+                    i.CustomerIco,
+                    i.Status,
+                    i.Total,
+                    i.Currency,
+                    i.IssueDate,
+                    ScoreInvoice(i, term))));
+            }
         }
 
         if (types.HasFlag(SearchEntityType.Notes))
         {
-            var companyId = await tenant.GetCompanyIdAsync(ct);
-            var notes = await db.Notes.AsNoTracking().Where(n => n.CompanyId == companyId)
-                .Where(n =>
-                    n.Title.Contains(term) ||
-                    n.Body.Contains(term))
-                .OrderByDescending(n => n.IsPinned)
-                .ThenByDescending(n => n.UpdatedAt)
-                .Take(limit)
-                .ToListAsync(ct);
+            var ids = await FullTextIdQuery.NoteIdsAsync(db, companyId, term, limit, ct);
+            if (ids.Count > 0)
+            {
+                var notes = await db.Notes.AsNoTracking()
+                    .Where(n => ids.Contains(n.Id))
+                    .OrderByDescending(n => n.IsPinned)
+                    .ThenByDescending(n => n.UpdatedAt)
+                    .Take(limit)
+                    .ToListAsync(ct);
 
-            hits.AddRange(notes.Select(n => new SearchHitResponse(
-                "note",
-                n.Id,
-                n.Title,
-                $"/notes/{n.Id:N}",
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                ScoreNote(n, term))));
+                hits.AddRange(notes.Select(n => new SearchHitResponse(
+                    "note",
+                    n.Id,
+                    n.Title,
+                    $"/notes/{n.Id:N}",
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    ScoreNote(n, term))));
+            }
         }
 
         if (types.HasFlag(SearchEntityType.Services))
         {
-            var companyId = await tenant.GetCompanyIdAsync(ct);
-            var services = await db.ServiceCatalogItems.AsNoTracking().Where(s => s.CompanyId == companyId)
-                .Where(s => s.Description.Contains(term))
-                .OrderBy(s => s.SortOrder)
-                .ThenBy(s => s.Description)
-                .Take(limit)
-                .ToListAsync(ct);
+            var ids = await FullTextIdQuery.ServiceIdsAsync(db, companyId, term, limit, ct);
+            if (ids.Count > 0)
+            {
+                var services = await db.ServiceCatalogItems.AsNoTracking()
+                    .Where(s => ids.Contains(s.Id))
+                    .OrderBy(s => s.SortOrder)
+                    .ThenBy(s => s.Description)
+                    .Take(limit)
+                    .ToListAsync(ct);
 
-            hits.AddRange(services.Select(s => new SearchHitResponse(
-                "service",
-                s.Id,
-                s.Description,
-                $"{s.UnitPrice:0.00} {s.Unit} · DPH {s.VatRate:0.#}%",
-                null,
-                null,
-                null,
-                null,
-                s.UnitPrice,
-                null,
-                null,
-                ScoreService(s, term))));
+                hits.AddRange(services.Select(s => new SearchHitResponse(
+                    "service",
+                    s.Id,
+                    s.Description,
+                    $"{s.UnitPrice:0.00} {s.Unit} · DPH {s.VatRate:0.#}%",
+                    null,
+                    null,
+                    null,
+                    null,
+                    s.UnitPrice,
+                    null,
+                    null,
+                    ScoreService(s, term))));
+            }
         }
 
         if (types.HasFlag(SearchEntityType.Payments))
         {
-            var companyId = await tenant.GetCompanyIdAsync(ct);
             var totalMatch = TryParseTotalSearch(term, out var totalValue);
+            var ids = await FullTextIdQuery.InvoiceIdsAsync(db, companyId, term, limit * 2, ct);
 
-            var payments = await db.Invoices.AsNoTracking().Where(i => i.CompanyId == companyId)
-                .Where(i => i.Status == InvoiceStatus.Paid)
-                .Where(i =>
-                    i.Number.Contains(term) ||
-                    i.CustomerName.Contains(term) ||
-                    (i.VariableSymbol != null && i.VariableSymbol.Contains(term)) ||
-                    (i.BankIban != null && i.BankIban.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
-                    (totalMatch && i.Total == totalValue))
+            var paymentsQuery = db.Invoices.AsNoTracking()
+                .Where(i => i.CompanyId == companyId && i.Status == InvoiceStatus.Paid);
+
+            if (ids.Count > 0)
+                paymentsQuery = paymentsQuery.Where(i => ids.Contains(i.Id) || (totalMatch && i.Total == totalValue));
+            else if (totalMatch)
+                paymentsQuery = paymentsQuery.Where(i => i.Total == totalValue);
+            else
+                paymentsQuery = paymentsQuery.Where(_ => false);
+
+            var payments = await paymentsQuery
                 .OrderByDescending(i => i.PaidAt ?? i.IssueDate)
                 .ThenByDescending(i => i.CreatedAt)
                 .Take(limit)
@@ -210,23 +212,25 @@ public class SearchService(AppDbContext db, ITenantContext tenant) : ISearchServ
 
         (page, pageSize) = ServiceGuards.NormalizePaging(page, pageSize);
         var term = query.Trim();
-
         var companyId = await tenant.GetCompanyIdAsync(ct);
-        var q = db.Customers.AsNoTracking().Where(c => c.CompanyId == companyId &&
-            c.Name.Contains(term) ||
-            (c.Ico != null && c.Ico.Contains(term)) ||
-            (c.Email != null && c.Email.Contains(term)) ||
-            (c.City != null && c.City.Contains(term)) ||
-            (c.Phone != null && c.Phone.Contains(term)) ||
-            (c.Dic != null && c.Dic.Contains(term)));
 
-        var totalCount = await q.CountAsync(ct);
-        var items = await q
-            .OrderBy(c => c.Name)
-            .Skip((page - 1) * pageSize)
-            .Take(pageSize)
-            .Select(c => new { Customer = c, InvoiceCount = c.Invoices.Count })
-            .ToListAsync(ct);
+        // Fetch a generous ID window then page in memory order from FTS relevance.
+        var ids = await FullTextIdQuery.CustomerIdsAsync(db, companyId, term, page * pageSize, ct);
+        var totalCount = ids.Count;
+        var pageIds = ids.Skip((page - 1) * pageSize).Take(pageSize).ToList();
+
+        var items = pageIds.Count == 0
+            ? []
+            : await db.Customers.AsNoTracking()
+                .Where(c => pageIds.Contains(c.Id))
+                .Select(c => new { Customer = c, InvoiceCount = c.Invoices.Count })
+                .ToListAsync(ct);
+
+        var order = pageIds.Select((id, i) => (id, i)).ToDictionary(x => x.id, x => x.i);
+        var orderedItems = items
+            .OrderBy(x => order.GetValueOrDefault(x.Customer.Id, int.MaxValue))
+            .Select(x => CustomerMapper.ToResponse(x.Customer, x.InvoiceCount))
+            .ToList();
 
         return ServiceResult<EntitySearchResponse<CustomerResponse>>.Ok(
             new EntitySearchResponse<CustomerResponse>(
@@ -235,7 +239,7 @@ public class SearchService(AppDbContext db, ITenantContext tenant) : ISearchServ
                 pageSize,
                 totalCount,
                 (int)Math.Ceiling(totalCount / (double)pageSize),
-                items.Select(x => CustomerMapper.ToResponse(x.Customer, x.InvoiceCount)).ToList()));
+                orderedItems));
     }
 
     public async Task<ServiceResult<EntitySearchResponse<InvoiceListItemResponse>>> SearchInvoicesAsync(
@@ -252,26 +256,24 @@ public class SearchService(AppDbContext db, ITenantContext tenant) : ISearchServ
         (page, pageSize) = ServiceGuards.NormalizePaging(page, pageSize);
         var term = query.Trim();
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
-
         var companyId = await tenant.GetCompanyIdAsync(ct);
-        var q = db.Invoices.AsNoTracking().Where(i => i.CompanyId == companyId &&
-            i.Number.Contains(term) ||
-            i.CustomerName.Contains(term) ||
-            (i.VariableSymbol != null && i.VariableSymbol.Contains(term)) ||
-            (i.CustomerIco != null && i.CustomerIco.Contains(term)) ||
-            (i.BankIban != null && i.BankIban.Contains(term)) ||
-            (i.Notes != null && i.Notes.Contains(term)));
 
+        var ids = await FullTextIdQuery.InvoiceIdsAsync(db, companyId, term, page * pageSize * 2, ct);
+        var q = db.Invoices.AsNoTracking().Where(i => ids.Contains(i.Id));
         if (status.HasValue)
             q = q.Where(i => i.Status == status.Value);
 
-        var totalCount = await q.CountAsync(ct);
-        var items = await q
+        var matched = await q
             .OrderByDescending(i => i.IssueDate)
             .ThenByDescending(i => i.CreatedAt)
+            .ToListAsync(ct);
+
+        var totalCount = matched.Count;
+        var items = matched
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
-            .ToListAsync(ct);
+            .Select(i => InvoiceMapper.ToListItem(i, today))
+            .ToList();
 
         return ServiceResult<EntitySearchResponse<InvoiceListItemResponse>>.Ok(
             new EntitySearchResponse<InvoiceListItemResponse>(
@@ -280,7 +282,7 @@ public class SearchService(AppDbContext db, ITenantContext tenant) : ISearchServ
                 pageSize,
                 totalCount,
                 (int)Math.Ceiling(totalCount / (double)pageSize),
-                items.Select(i => InvoiceMapper.ToListItem(i, today)).ToList()));
+                items));
     }
 
     private static ServiceResult<T> Fail<T>(ServiceResult error) =>

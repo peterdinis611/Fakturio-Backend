@@ -37,6 +37,8 @@ public record PublicLinkResponse(
     DateTime? LastViewedAt = null
 );
 
+public record RevokeAllPublicLinksResponse(int RevokedCount);
+
 public record SetPublicLinkRequest(
     bool Enabled,
     /// <summary>Optional TTL in days (1–365). Null keeps previous expiry or no expiry.</summary>

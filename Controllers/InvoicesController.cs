@@ -95,6 +95,16 @@ public sealed class InvoicesController(
         CancellationToken ct)
         => (await publicLinks.SetAsync(id, request, ct)).ToActionResult(this);
 
+    [HttpPost("{id:guid}/public-link/rotate")]
+    [ProducesResponseType(typeof(PublicLinkResponse), StatusCodes.Status200OK)]
+    public async Task<ActionResult<PublicLinkResponse>> RotatePublicLink(Guid id, CancellationToken ct)
+        => (await publicLinks.RotateAsync(id, ct)).ToActionResult(this);
+
+    [HttpPost("public-links/revoke-all")]
+    [ProducesResponseType(typeof(RevokeAllPublicLinksResponse), StatusCodes.Status200OK)]
+    public async Task<ActionResult<RevokeAllPublicLinksResponse>> RevokeAllPublicLinks(CancellationToken ct)
+        => (await publicLinks.RevokeAllAsync(ct)).ToActionResult(this);
+
     [HttpPost]
     [ProducesResponseType(typeof(InvoiceResponse), StatusCodes.Status201Created)]
     public async Task<ActionResult<InvoiceResponse>> Create(

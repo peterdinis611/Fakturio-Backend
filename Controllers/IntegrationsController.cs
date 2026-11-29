@@ -1,3 +1,4 @@
+using Fakturio.Api.Common;
 using Fakturio.Api.Dtos;
 using Fakturio.Api.Extensions;
 using Fakturio.Api.Interfaces;
@@ -31,6 +32,7 @@ public sealed class IntegrationsController(
     IRestCountriesService countries,
     IEmailTypoHintService emailHints,
     IPeppolDirectoryService peppol,
+    IPeppolSendService peppolSend,
     IBankDirectoryService banks,
     IVatComplyService vatComply,
     IMfEinvoiceService mfEinvoice,
@@ -195,6 +197,17 @@ public sealed class IntegrationsController(
         [FromQuery] string ico,
         CancellationToken ct = default)
         => (await peppol.LookupByIcoAsync(ico, ct)).ToActionResult(this);
+
+    /// <summary>
+    /// Peppol/AS4 send — 501 unless <c>Peppol:SandboxSendEnabled</c> (then 202 sandbox queue).
+    /// </summary>
+    [HttpPost("peppol/send")]
+    [ProducesResponseType(typeof(PeppolSendResponse), StatusCodes.Status202Accepted)]
+    [ProducesResponseType(StatusCodes.Status501NotImplemented)]
+    public async Task<ActionResult<PeppolSendResponse>> PeppolSend(
+        [FromBody] PeppolSendRequest request,
+        CancellationToken ct = default)
+        => (await peppolSend.SendAsync(request, ct)).ToActionResult(this);
 
     [HttpGet("bank-code")]
     [ProducesResponseType(typeof(BankCodeLookupResponse), StatusCodes.Status200OK)]

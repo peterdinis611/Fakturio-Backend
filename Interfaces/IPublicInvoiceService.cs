@@ -20,4 +20,11 @@ public interface IInvoicePublicLinkService
         Guid invoiceId,
         SetPublicLinkRequest request,
         CancellationToken ct = default);
+
+    Task<ServiceResult<PublicLinkResponse>> RotateAsync(
+        Guid invoiceId,
+        CancellationToken ct = default);
+
+    Task<ServiceResult<RevokeAllPublicLinksResponse>> RevokeAllAsync(
+        CancellationToken ct = default);
 }
