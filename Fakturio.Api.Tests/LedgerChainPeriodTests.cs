@@ -23,6 +23,14 @@ public class FxDifferenceTests
     {
         Assert.Equal(0m, FxDifference.InEur(80m, 1m, 1m));
     }
+
+    [Fact]
+    public void Missing_rate_returns_null()
+    {
+        Assert.Null(FxDifference.InEur(50m, null, 1.1m));
+        Assert.Null(FxDifference.InEur(50m, 1.1m, null));
+        Assert.Null(FxDifference.InEur(50m, 0m, 1.1m));
+    }
 }
 
 [Collection(ApiFactoryCollection.Name)]
@@ -209,6 +217,68 @@ public class LedgerChainPeriodTests
 
         var unlock = await client.DeleteAsync("/api/company/period-lock");
         Assert.Equal(HttpStatusCode.OK, unlock.StatusCode);
+    }
+
+    [Fact]
+    public async Task Partial_payment_keeps_open_balance_and_reminder_fields()
+    {
+        var client = _factory.CreateClient();
+        await DemoAuth.LoginAsDemoAsync(client);
+        var pastDue = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-20);
+        var invoice = await CreateIssuedAsync(client, 100m, issueDate: pastDue.AddDays(-14));
+        // Issued invoices keep the due date from create; make the document overdue by sync when DueDate < today.
+        // CreateIssued uses issue+14 as due — for past issue that due is still past.
+        var half = Math.Round(invoice.Total / 2m, 2, MidpointRounding.AwayFromZero);
+        var pay = await client.PostAsJsonAsync(
+            $"/api/invoices/{invoice.Id}/payments",
+            new RecordPaymentRequest(half, DateOnly.FromDateTime(DateTime.UtcNow), null, null, null, "manual"));
+        Assert.Equal(HttpStatusCode.OK, pay.StatusCode);
+        var recorded = await pay.Content.ReadFromJsonAsync<RecordPaymentResponse>(TestJson.Options);
+        Assert.NotNull(recorded);
+        Assert.Equal(half, recorded.Invoice.AmountPaid);
+        Assert.Equal(invoice.Total - half, recorded.AmountOutstanding);
+        Assert.Equal(InvoiceStatus.Issued, recorded.Invoice.Status);
+
+        await client.PostAsync("/api/invoices/sync-overdue", null);
+        var reminders = await client.GetFromJsonAsync<List<InvoiceReminderItemResponse>>(
+            "/api/invoices/reminders?withinDays=90&onlyOverdue=true",
+            TestJson.Options);
+        Assert.NotNull(reminders);
+        var row = Assert.Single(reminders, r => r.Id == invoice.Id);
+        Assert.Equal(half, row.AmountPaid);
+        Assert.Equal(invoice.Total - half, row.AmountOutstanding);
+        Assert.True(row.IsOverdue);
+    }
+
+    [Fact]
+    public async Task Fx_pending_list_is_empty_for_eur_payments()
+    {
+        var client = _factory.CreateClient();
+        await DemoAuth.LoginAsDemoAsync(client);
+        var invoice = await CreateIssuedAsync(client, 55m);
+        var pay = await client.PostAsJsonAsync(
+            $"/api/invoices/{invoice.Id}/payments",
+            new RecordPaymentRequest(invoice.Total, DateOnly.FromDateTime(DateTime.UtcNow), null, null, null, "manual"));
+        Assert.Equal(HttpStatusCode.OK, pay.StatusCode);
+
+        var pending = await client.GetFromJsonAsync<List<InvoicePaymentResponse>>(
+            "/api/payments/fx-pending",
+            TestJson.Options);
+        Assert.NotNull(pending);
+        Assert.DoesNotContain(pending, p => p.InvoiceId == invoice.Id);
+    }
+
+    [Fact]
+    public async Task Kontrolny_vykaz_contains_oss_section()
+    {
+        var client = _factory.CreateClient();
+        await DemoAuth.LoginAsDemoAsync(client);
+        var now = DateOnly.FromDateTime(DateTime.UtcNow);
+        var kv = await client.GetAsync($"/api/exports/kontrolny-vykaz.xml?year={now.Year}&month={now.Month}");
+        Assert.True(kv.IsSuccessStatusCode, await kv.Content.ReadAsStringAsync());
+        var xml = await kv.Content.ReadAsStringAsync();
+        Assert.Contains("KontrolnyVykaz", xml);
+        Assert.Contains("<OSS", xml);
     }
 
     private static async Task<InvoiceResponse> CreateIssuedAsync(

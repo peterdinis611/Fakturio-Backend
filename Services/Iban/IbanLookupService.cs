@@ -50,11 +50,12 @@ public sealed class IbanLookupService(
         if (normalized.Length >= 8)
         {
             bankCode = normalized.Substring(4, 4);
-            if (banks.TryResolve(country, bankCode, out var name, out var localBic))
+            var resolved = await banks.ResolveAsync(country, bankCode, ct);
+            if (resolved.Found)
             {
-                bankName = name;
-                bic = localBic;
-                source = country is "CZ" ? "cnb-local" : "nbs-local";
+                bankName = resolved.Name;
+                bic = resolved.Bic;
+                source = country is "CZ" ? "cnb-db" : "nbs-db";
             }
         }
 

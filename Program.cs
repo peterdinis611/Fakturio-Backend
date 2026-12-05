@@ -127,7 +127,10 @@ try
     using (var scope = app.Services.CreateScope())
     {
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        await DatabaseInitializer.InitializeAsync(db);
+        var initLogger = scope.ServiceProvider
+            .GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>()
+            .CreateLogger("DatabaseInitializer");
+        await DatabaseInitializer.InitializeAsync(db, app.Environment, initLogger);
 
         if (app.Environment.IsDevelopment())
         {

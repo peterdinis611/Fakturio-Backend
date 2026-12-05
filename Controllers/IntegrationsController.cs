@@ -211,15 +211,18 @@ public sealed class IntegrationsController(
 
     [HttpGet("bank-code")]
     [ProducesResponseType(typeof(BankCodeLookupResponse), StatusCodes.Status200OK)]
-    public ActionResult<BankCodeLookupResponse> BankCode(
+    public async Task<ActionResult<BankCodeLookupResponse>> BankCode(
         [FromQuery] string code,
-        [FromQuery] string? country = "SK")
-        => banks.Lookup(code, country).ToActionResult(this);
+        [FromQuery] string? country = "SK",
+        CancellationToken ct = default)
+        => (await banks.LookupAsync(code, country, ct)).ToActionResult(this);
 
     [HttpGet("bank-codes")]
     [ProducesResponseType(typeof(BankCodeListResponse), StatusCodes.Status200OK)]
-    public ActionResult<BankCodeListResponse> BankCodes([FromQuery] string? country = "SK")
-        => banks.List(country).ToActionResult(this);
+    public async Task<ActionResult<BankCodeListResponse>> BankCodes(
+        [FromQuery] string? country = "SK",
+        CancellationToken ct = default)
+        => (await banks.ListAsync(country, ct)).ToActionResult(this);
 
     [HttpGet("vat-rates")]
     [ProducesResponseType(typeof(EuVatRatesResponse), StatusCodes.Status200OK)]

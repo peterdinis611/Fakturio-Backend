@@ -347,7 +347,7 @@ public static class DependencyInjection
         services.AddScoped<IRpvsService, RpvsService>();
         services.AddScoped<IRegistrSmluvService, RegistrSmluvService>();
         services.AddScoped<ILeiLookupService, LeiLookupService>();
-        services.AddSingleton<IBankDirectoryService, BankDirectoryService>();
+        services.AddScoped<IBankDirectoryService, BankDirectoryService>();
         services.AddScoped<IIbanLookupService, IbanLookupService>();
         services.AddScoped<IVatComplyService, VatComplyService>();
         services.AddScoped<IMfEinvoiceService, MfEinvoiceService>();

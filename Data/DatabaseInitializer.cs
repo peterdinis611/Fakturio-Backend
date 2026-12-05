@@ -1,7 +1,7 @@
+using Fakturio.Api.Services.Banks;
 using Fakturio.Api.Services.Payments;
 using Fakturio.Api.Services.Search;
 using Microsoft.EntityFrameworkCore;
-
 namespace Fakturio.Api.Data;
 
 public static class DatabaseInitializer
@@ -10,7 +10,11 @@ public static class DatabaseInitializer
     /// Applies EF migrations. If the DB was created with EnsureCreated (no history)
     /// but already has schema, baselines pending migrations so existing data is kept.
     /// </summary>
-    public static async Task InitializeAsync(AppDbContext db, CancellationToken ct = default)
+    public static async Task InitializeAsync(
+        AppDbContext db,
+        IHostEnvironment env,
+        ILogger logger,
+        CancellationToken ct = default)
     {
         var pending = (await db.Database.GetPendingMigrationsAsync(ct)).ToList();
         var applied = (await db.Database.GetAppliedMigrationsAsync(ct)).ToList();
@@ -22,6 +26,7 @@ public static class DatabaseInitializer
                 await InsertHistoryAsync(db, migrationId, ct);
             await SqliteFtsBootstrap.EnsureAsync(db, ct);
             await LedgerBackfill.ApplyAsync(db, ct);
+            await BankDirectorySeeder.ApplyAsync(db, env, logger, ct);
             return;
         }
 
@@ -31,6 +36,7 @@ public static class DatabaseInitializer
         {
             await SqliteFtsBootstrap.EnsureAsync(db, ct);
             await LedgerBackfill.ApplyAsync(db, ct);
+            await BankDirectorySeeder.ApplyAsync(db, env, logger, ct);
             return;
         }
 
@@ -50,6 +56,7 @@ public static class DatabaseInitializer
 
         await SqliteFtsBootstrap.EnsureAsync(db, ct);
         await LedgerBackfill.ApplyAsync(db, ct);
+        await BankDirectorySeeder.ApplyAsync(db, env, logger, ct);
     }
 
     private static async Task<bool> HasLegacySchemaAsync(AppDbContext db, CancellationToken ct)

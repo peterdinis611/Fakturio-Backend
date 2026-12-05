@@ -21,6 +21,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<RecurringInvoiceItem> RecurringInvoiceItems => Set<RecurringInvoiceItem>();
     public DbSet<AppNotification> Notifications => Set<AppNotification>();
     public DbSet<NotificationPreferences> NotificationPreferences => Set<NotificationPreferences>();
+    public DbSet<BankCode> BankCodes => Set<BankCode>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -345,6 +346,17 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
                 .WithMany()
                 .HasForeignKey(i => i.InvitedByUserId)
                 .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<BankCode>(entity =>
+        {
+            entity.HasKey(b => b.Id);
+            entity.Property(b => b.Country).HasMaxLength(2).IsRequired();
+            entity.Property(b => b.Code).HasMaxLength(4).IsRequired();
+            entity.Property(b => b.Name).HasMaxLength(300).IsRequired();
+            entity.Property(b => b.Bic).HasMaxLength(11);
+            entity.HasIndex(b => b.Country);
+            entity.HasIndex(b => new { b.Country, b.Code }).IsUnique();
         });
     }
 }
