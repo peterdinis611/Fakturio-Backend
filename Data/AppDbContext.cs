@@ -14,8 +14,6 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<CompanyMembership> CompanyMemberships => Set<CompanyMembership>();
     public DbSet<CompanyInvite> CompanyInvites => Set<CompanyInvite>();
     public DbSet<ServiceCatalogItem> ServiceCatalogItems => Set<ServiceCatalogItem>();
-    public DbSet<ResumeProfile> ResumeProfiles => Set<ResumeProfile>();
-    public DbSet<ResumeEntry> ResumeEntries => Set<ResumeEntry>();
     public DbSet<AppUser> Users => Set<AppUser>();
     public DbSet<AuditLogEntry> AuditLogs => Set<AuditLogEntry>();
     public DbSet<Note> Notes => Set<Note>();
@@ -220,36 +218,6 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             entity.Property(s => s.VatRate).HasPrecision(5, 2);
             entity.HasIndex(s => s.IsActive);
             entity.HasIndex(s => s.SortOrder);
-        });
-
-        modelBuilder.Entity<ResumeProfile>(entity =>
-        {
-            entity.HasKey(p => p.Id);
-            entity.Property(p => p.UserId).IsRequired();
-            entity.HasIndex(p => p.UserId).IsUnique();
-            entity.Property(p => p.FullName).HasMaxLength(200);
-            entity.Property(p => p.Headline).HasMaxLength(300);
-            entity.Property(p => p.Summary).HasMaxLength(4000);
-            entity.Property(p => p.Email).HasMaxLength(200);
-            entity.Property(p => p.Phone).HasMaxLength(50);
-            entity.Property(p => p.Location).HasMaxLength(200);
-            entity.Property(p => p.Website).HasMaxLength(300);
-            entity.Property(p => p.Skills).HasMaxLength(2000);
-        });
-
-        modelBuilder.Entity<ResumeEntry>(entity =>
-        {
-            entity.HasKey(e => e.Id);
-            entity.Property(e => e.UserId).IsRequired();
-            entity.HasIndex(e => e.UserId);
-            entity.Property(e => e.Type).HasMaxLength(40).IsRequired();
-            entity.Property(e => e.Title).HasMaxLength(200).IsRequired();
-            entity.Property(e => e.Organization).HasMaxLength(200);
-            entity.Property(e => e.Location).HasMaxLength(200);
-            entity.Property(e => e.Description).HasMaxLength(4000);
-            entity.HasIndex(e => e.Type);
-            entity.HasIndex(e => e.SortOrder);
-            entity.HasIndex(e => new { e.UserId, e.SortOrder });
         });
 
         modelBuilder.Entity<AppUser>(entity =>

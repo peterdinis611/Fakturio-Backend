@@ -99,7 +99,15 @@ public class CsvExportService(
             "Cislo", "Typ_dokladu", "Rezim_DPH", "Preneseni_DPH",
             "Datum_vystavenia", "Datum_dodania",
             "Odberatel", "ICO", "DIC", "ICDPH", "Krajina",
-            "Popis", "Sadzba_DPH", "Zaklad", "DPH", "Celkom", "Mena"));
+            "Popis", "Sadzba_DPH", "Referencna_sadzba", "Zaklad", "DPH", "Celkom", "Mena"));
+
+        var companyId = await tenant.GetCompanyIdAsync(ct);
+        var referenceRate = await db.CompanySettings.AsNoTracking()
+            .Where(c => c.Id == companyId)
+            .Select(c => c.DefaultVatRate)
+            .FirstOrDefaultAsync(ct);
+        if (referenceRate <= 0)
+            referenceRate = 23m;
 
         foreach (var inv in invoices)
         {
@@ -119,6 +127,7 @@ public class CsvExportService(
                     Csv(inv.CustomerCountry),
                     Csv(item.Description),
                     Decimal(item.VatRate),
+                    Decimal(InvoiceLegalTexts.IsReverseCharge(inv) ? referenceRate : item.VatRate),
                     Decimal(item.Subtotal),
                     Decimal(item.VatAmount),
                     Decimal(item.Total),
@@ -131,6 +140,81 @@ public class CsvExportService(
         var stamp = DateTime.UtcNow.ToString("yyyyMMdd", Inv);
         return OkCsv(sb.ToString(), $"dph-{stamp}.csv");
     }
+
+    public async Task<ServiceResult<ExportFile>> ExportKontrolnyVykazAsync(
+        int year,
+        int month,
+        CancellationToken ct = default)
+    {
+        if (ServiceGuards.ValidateYear(year) is { } yearError)
+            return Fail(yearError);
+        if (month is < 1 or > 12)
+            return ServiceResult<ExportFile>.BadRequest("Month must be 1–12.", ErrorCodes.InvalidDateRange);
+
+        var (company, documents) = await LoadTaxPeriodAsync(year, month, ct);
+        if (company is null)
+            return ServiceResult<ExportFile>.NotFound("Company not found.", ErrorCodes.NotFound);
+
+        await WriteExportAsync("kontrolny-vykaz", new DateOnly(year, month, 1), PeriodEnd(year, month), documents.Count, ct);
+        var bytes = SkVatXml.KontrolnyVykaz(company, documents, year, month);
+        return ServiceResult<ExportFile>.Ok(new ExportFile(
+            bytes,
+            $"kv-dph-{year}{month:00}.xml",
+            "application/xml; charset=utf-8"));
+    }
+
+    public async Task<ServiceResult<ExportFile>> ExportSuhrnnyVykazAsync(
+        int year,
+        int month,
+        CancellationToken ct = default)
+    {
+        if (ServiceGuards.ValidateYear(year) is { } yearError)
+            return Fail(yearError);
+        if (month is < 1 or > 12)
+            return ServiceResult<ExportFile>.BadRequest("Month must be 1–12.", ErrorCodes.InvalidDateRange);
+
+        var (company, documents) = await LoadTaxPeriodAsync(year, month, ct);
+        if (company is null)
+            return ServiceResult<ExportFile>.NotFound("Company not found.", ErrorCodes.NotFound);
+
+        await WriteExportAsync("suhrnny-vykaz", new DateOnly(year, month, 1), PeriodEnd(year, month), documents.Count, ct);
+        var rate = company.DefaultVatRate > 0 ? company.DefaultVatRate : 23m;
+        var bytes = SkVatXml.SuhrnnyVykaz(company, documents, year, month, rate);
+        return ServiceResult<ExportFile>.Ok(new ExportFile(
+            bytes,
+            $"sv-dph-{year}{month:00}.xml",
+            "application/xml; charset=utf-8"));
+    }
+
+    private async Task<(CompanySettings? Company, List<Invoice> Documents)> LoadTaxPeriodAsync(
+        int year,
+        int month,
+        CancellationToken ct)
+    {
+        var companyId = await tenant.GetCompanyIdAsync(ct);
+        var company = await db.CompanySettings.AsNoTracking().FirstOrDefaultAsync(c => c.Id == companyId, ct);
+        var start = new DateOnly(year, month, 1);
+        var end = PeriodEnd(year, month);
+        var documents = await db.Invoices.AsNoTracking()
+            .Include(i => i.Items)
+            .Where(i => i.CompanyId == companyId)
+            .Where(i => i.Status == InvoiceStatus.Issued
+                || i.Status == InvoiceStatus.Paid
+                || i.Status == InvoiceStatus.Overdue)
+            .Where(i => i.IssueDate <= end && (i.DeliveryDate == null || i.DeliveryDate <= end))
+            .ToListAsync(ct);
+        documents = documents
+            .Where(i =>
+            {
+                var taxDate = i.DeliveryDate ?? i.IssueDate;
+                return taxDate >= start && taxDate <= end;
+            })
+            .ToList();
+        return (company, documents);
+    }
+
+    private static DateOnly PeriodEnd(int year, int month) =>
+        new(year, month, DateTime.DaysInMonth(year, month));
 
     public async Task<ServiceResult<ExportFile>> ExportMoneyS3XmlAsync(
         DateOnly? from,

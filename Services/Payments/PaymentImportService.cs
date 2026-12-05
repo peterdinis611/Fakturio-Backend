@@ -14,12 +14,11 @@ namespace Fakturio.Api.Services.Payments;
 public sealed class PaymentImportService(
     AppDbContext db,
     ITenantContext tenant,
-    IInvoiceService invoices,
+    IPaymentLedgerService ledger,
     IAuditLogService audit,
     IFioBankService fio,
     Psd2SandboxPaymentImport psd2) : IPaymentImportService
 {
-    private const decimal AmountTolerance = 0.05m;
 
     private static readonly string[] VsHeaders =
     [
@@ -156,6 +155,7 @@ public sealed class PaymentImportService(
                 i.Id,
                 i.VariableSymbol,
                 i.Total,
+                i.AmountPaid,
                 i.Status,
                 i.Flow
             })
@@ -163,6 +163,7 @@ public sealed class PaymentImportService(
 
         var results = new List<PaymentImportConfirmResult>();
         var marked = 0;
+        var partial = 0;
         var failed = 0;
 
         foreach (var row in request.Rows)
@@ -201,13 +202,11 @@ public sealed class PaymentImportService(
                 continue;
             }
 
-            if (row.Amount.HasValue && Math.Abs(row.Amount.Value - inv.Total) > AmountTolerance)
+            if (row.Amount is <= 0)
             {
                 failed++;
                 results.Add(new PaymentImportConfirmResult(
-                    row.InvoiceId,
-                    false,
-                    $"Amount does not match (payment {row.Amount.Value:0.00} vs invoice {inv.Total:0.00})."));
+                    row.InvoiceId, false, "Payment amount must be greater than zero."));
                 continue;
             }
 
@@ -218,15 +217,26 @@ public sealed class PaymentImportService(
                 paidAt = parsedDate;
             }
 
-            var result = await invoices.MarkPaidAsync(
+            var externalRef = $"{row.InvoiceId:N}|{row.PaidAt}|{row.Amount}|{row.VariableSymbol}";
+            var result = await ledger.RecordAsync(
                 row.InvoiceId,
-                new MarkInvoicePaidRequest(paidAt),
+                new RecordPaymentRequest(
+                    row.Amount,
+                    paidAt,
+                    row.VariableSymbol,
+                    null,
+                    null,
+                    "import",
+                    externalRef),
                 ct);
 
-            if (result.Success)
+            if (result.Success && result.Data is not null)
             {
-                marked++;
-                results.Add(new PaymentImportConfirmResult(row.InvoiceId, true, null));
+                if (result.Data.Invoice.Status == InvoiceStatus.Paid)
+                    marked++;
+                else
+                    partial++;
+                results.Add(new PaymentImportConfirmResult(row.InvoiceId, true, result.Data.FxWarning));
             }
             else
             {
@@ -234,7 +244,7 @@ public sealed class PaymentImportService(
                 results.Add(new PaymentImportConfirmResult(
                     row.InvoiceId,
                     false,
-                    result.Error ?? "Failed to mark paid."));
+                    result.Error ?? "Failed to record payment."));
             }
         }
 
@@ -243,13 +253,13 @@ public sealed class PaymentImportService(
             "PaymentImport",
             null,
             null,
-            $"Import platieb: {marked} označených ako zaplatené, {failed} zlyhaní.",
+            $"Import platieb: {marked} uhradených, {partial} čiastkových, {failed} zlyhaní.",
             companyId,
-            new { marked, failed, total = request.Rows.Count },
+            new { marked, partial, failed, total = request.Rows.Count },
             ct);
 
         return ServiceResult<PaymentImportConfirmResponse>.Ok(
-            new PaymentImportConfirmResponse(marked, failed, results));
+            new PaymentImportConfirmResponse(marked, failed, results, partial));
     }
 
     private async Task<ServiceResult<PaymentImportPreviewResponse>> PreviewFromRowsAsync(

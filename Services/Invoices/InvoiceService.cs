@@ -383,14 +383,13 @@ public class InvoiceService(
         if (request.Status == InvoiceStatus.Paid)
             return await MarkPaidAsync(id, new MarkInvoicePaidRequest(null), ct);
 
-        if (request.Status != InvoiceStatus.Cancelled
-            && await EnsurePeriodOpenAsync(invoice.IssueDate, ct) is { } period)
-            return Fail<InvoiceStatusResponse>(period);
-
         if (request.Status == InvoiceStatus.Cancelled)
             return ServiceResult<InvoiceStatusResponse>.BadRequest(
                 "Use POST /api/invoices/{id}/cancel with a reason.",
                 ErrorCodes.UseCancelEndpoint);
+
+        if (await EnsurePeriodOpenAsync(invoice.IssueDate, ct) is { } period)
+            return Fail<InvoiceStatusResponse>(period);
 
         if (invoice.Status == InvoiceStatus.Paid && request.Status is InvoiceStatus.Draft)
             return ServiceResult<InvoiceStatusResponse>.Conflict(
@@ -500,6 +499,9 @@ public class InvoiceService(
         if (source is null)
             return ServiceResult<InvoiceResponse>.NotFound("Invoice not found.", ErrorCodes.InvoiceNotFound);
 
+        if (await access.RequireAsync(CompanyPermission.WriteDocuments, ct) is { } denied)
+            return Fail<InvoiceResponse>(denied);
+
         if (source.DocumentType == InvoiceDocumentType.CreditNote)
             return ServiceResult<InvoiceResponse>.BadRequest(
                 "Credit notes cannot be duplicated. Create a new credit note from the original invoice.",
@@ -507,6 +509,8 @@ public class InvoiceService(
 
         var company = await db.CompanySettings.AsNoTracking().FirstOrDefaultAsync(c => c.Id == companyId, ct);
         var issueDate = DateOnly.FromDateTime(DateTime.UtcNow);
+        if (await EnsurePeriodOpenAsync(issueDate, ct) is { } period)
+            return Fail<InvoiceResponse>(period);
         var dueDays = company?.DefaultDueDays ?? 14;
         var number = await numbers.NextAsync(
             companyId,
@@ -553,6 +557,9 @@ public class InvoiceService(
         if (source is null)
             return ServiceResult<InvoiceResponse>.NotFound("Invoice not found.", ErrorCodes.InvoiceNotFound);
 
+        if (await access.RequireAsync(CompanyPermission.WriteDocuments, ct) is { } denied)
+            return Fail<InvoiceResponse>(denied);
+
         if (source.DocumentType != InvoiceDocumentType.Invoice)
             return ServiceResult<InvoiceResponse>.BadRequest(
                 "Credit notes can only be created from a tax invoice (not proforma or another credit note).",
@@ -570,6 +577,9 @@ public class InvoiceService(
             return ServiceResult<InvoiceResponse>.BadRequest(
                 "Due date cannot be before issue date.",
                 ErrorCodes.InvalidDateRange);
+
+        if (await EnsurePeriodOpenAsync(issueDate, ct) is { } period)
+            return Fail<InvoiceResponse>(period);
 
         var number = await numbers.NextAsync(
             companyId,
@@ -642,6 +652,9 @@ public class InvoiceService(
         if (proforma is null)
             return ServiceResult<InvoiceResponse>.NotFound("Invoice not found.", ErrorCodes.InvoiceNotFound);
 
+        if (await access.RequireAsync(CompanyPermission.WriteDocuments, ct) is { } denied)
+            return Fail<InvoiceResponse>(denied);
+
         if (proforma.DocumentType != InvoiceDocumentType.Proforma)
             return ServiceResult<InvoiceResponse>.BadRequest(
                 "Only a proforma (zálohová) can be finalized into a tax invoice.",
@@ -656,6 +669,11 @@ public class InvoiceService(
         var issueDate = request.IssueDate ?? DateOnly.FromDateTime(DateTime.UtcNow);
         var dueDays = company?.DefaultDueDays ?? 14;
         var dueDate = request.DueDate ?? issueDate.AddDays(dueDays);
+
+        if (await EnsurePeriodOpenAsync(issueDate, ct) is { } period)
+            return Fail<InvoiceResponse>(period);
+        if (await EnsurePeriodOpenAsync(proforma.IssueDate, ct) is { } sourcePeriod)
+            return Fail<InvoiceResponse>(sourcePeriod);
 
         var number = await numbers.NextAsync(
             companyId,
@@ -686,6 +704,7 @@ public class InvoiceService(
         {
             proforma.Status = InvoiceStatus.Paid;
             proforma.PaidAt = issueDate;
+            proforma.AmountPaid = proforma.Total;
             proforma.UpdatedAt = DateTime.UtcNow;
         }
 
@@ -712,12 +731,110 @@ public class InvoiceService(
         return ServiceResult<InvoiceResponse>.Created(InvoiceMapper.ToResponse(invoice));
     }
 
+    public async Task<ServiceResult<InvoiceResponse>> ConvertAsync(
+        Guid sourceId,
+        ConvertDocumentRequest request,
+        CancellationToken ct = default)
+    {
+        if (await access.RequireAsync(CompanyPermission.WriteDocuments, ct) is { } denied)
+            return Fail<InvoiceResponse>(denied);
+
+        var companyId = await tenant.GetCompanyIdAsync(ct);
+        var source = await db.Invoices
+            .Include(i => i.Items)
+            .FirstOrDefaultAsync(i => i.Id == sourceId && i.CompanyId == companyId, ct);
+        if (source is null)
+            return ServiceResult<InvoiceResponse>.NotFound("Invoice not found.", ErrorCodes.InvoiceNotFound);
+
+        if (source.Status is InvoiceStatus.Cancelled)
+            return ServiceResult<InvoiceResponse>.Conflict(
+                "Cancelled documents cannot be converted.",
+                ErrorCodes.Cancelled);
+
+        if (!CanConvert(source.DocumentType, request.DocumentType))
+            return ServiceResult<InvoiceResponse>.BadRequest(
+                $"Cannot convert {source.DocumentType} to {request.DocumentType}.",
+                ErrorCodes.InvalidDocumentType);
+
+        var already = await db.Invoices.AsNoTracking().AnyAsync(
+            i => i.CompanyId == companyId
+                 && i.RelatedInvoiceId == source.Id
+                 && i.DocumentType == request.DocumentType
+                 && i.Status != InvoiceStatus.Cancelled,
+            ct);
+        if (already)
+            return ServiceResult<InvoiceResponse>.Conflict(
+                "An open document of this type already exists for the source.",
+                ErrorCodes.Conflict);
+
+        var company = await db.CompanySettings.AsNoTracking().FirstOrDefaultAsync(c => c.Id == companyId, ct);
+        var issueDate = request.IssueDate ?? DateOnly.FromDateTime(DateTime.UtcNow);
+        if (await EnsurePeriodOpenAsync(issueDate, ct) is { } period)
+            return Fail<InvoiceResponse>(period);
+
+        var dueDays = company?.DefaultDueDays ?? 14;
+        var dueDate = request.DueDate ?? issueDate.AddDays(dueDays);
+        if (dueDate < issueDate)
+            return ServiceResult<InvoiceResponse>.BadRequest(
+                "Due date cannot be before issue date.",
+                ErrorCodes.InvalidDateRange);
+
+        var number = await numbers.NextAsync(
+            companyId,
+            request.DocumentType,
+            company?.InvoicePrefix,
+            company?.ProformaPrefix,
+            company?.CreditNotePrefix,
+            ct,
+            source.Flow);
+
+        var created = CloneHeader(source, company, number, issueDate, dueDays);
+        created.DocumentType = request.DocumentType;
+        created.Flow = source.Flow;
+        created.Status = InvoiceStatus.Issued;
+        created.DueDate = dueDate;
+        created.RelatedInvoiceId = source.Id;
+        created.RelatedInvoiceNumber = source.Number;
+        created.Notes = string.IsNullOrWhiteSpace(request.Notes)
+            ? $"{InvoiceMapper.DocumentTypeLabel(request.DocumentType)} k dokladu {source.Number}"
+            : request.Notes.Trim();
+        created.VariableSymbol = DigitsOnly(number);
+        CopyItems(source, created, company);
+        InvoiceCalculator.RecalculateTotals(created);
+
+        db.Invoices.Add(created);
+        await SaveAndInvalidateAsync(ct);
+
+        await audit.WriteAsync(
+            AuditAction.DocumentConverted,
+            "Invoice",
+            created.Id,
+            created.Number,
+            $"{InvoiceMapper.DocumentTypeLabel(created.DocumentType)} {created.Number} z {source.Number}.",
+            new
+            {
+                sourceId = source.Id,
+                sourceNumber = source.Number,
+                from = source.DocumentType.ToString(),
+                to = created.DocumentType.ToString(),
+            },
+            ct);
+
+        return ServiceResult<InvoiceResponse>.Created(InvoiceMapper.ToResponse(created));
+    }
+
     public async Task<ServiceResult> DeleteAsync(Guid id, CancellationToken ct = default)
     {
         var companyId = await tenant.GetCompanyIdAsync(ct);
         var invoice = await db.Invoices.FirstOrDefaultAsync(i => i.Id == id && i.CompanyId == companyId, ct);
         if (invoice is null)
             return ServiceResult.NotFound("Invoice not found.", ErrorCodes.InvoiceNotFound);
+
+        if (await access.RequireAsync(CompanyPermission.DeleteDocuments, ct) is { } denied)
+            return denied;
+
+        if (await EnsurePeriodOpenAsync(invoice.IssueDate, ct) is { } period)
+            return period;
 
         if (invoice.Status is not InvoiceStatus.Draft)
             return ServiceResult.Conflict(
@@ -913,6 +1030,29 @@ public class InvoiceService(
 
         return new SyncOverdueResponse(overdue.Count);
     }
+
+    private async Task<ServiceResult?> EnsurePeriodOpenAsync(DateOnly date, CancellationToken ct)
+    {
+        var companyId = await tenant.GetCompanyIdAsync(ct);
+        var locked = await db.CompanySettings.AsNoTracking()
+            .Where(c => c.Id == companyId)
+            .Select(c => c.BooksLockedThrough)
+            .FirstOrDefaultAsync(ct);
+        if (!AccountingPeriod.IsClosed(locked, date))
+            return null;
+
+        return ServiceResult.Conflict(
+            $"Účtovné obdobie je uzamknuté do {locked:yyyy-MM-dd}. V uzamknutom období je povolený len dobropis alebo storno.",
+            ErrorCodes.PeriodLocked);
+    }
+
+    private static bool CanConvert(InvoiceDocumentType from, InvoiceDocumentType to) => (from, to) switch
+    {
+        (InvoiceDocumentType.Quote, InvoiceDocumentType.SalesOrder or InvoiceDocumentType.DeliveryNote or InvoiceDocumentType.Invoice) => true,
+        (InvoiceDocumentType.SalesOrder, InvoiceDocumentType.DeliveryNote or InvoiceDocumentType.Invoice) => true,
+        (InvoiceDocumentType.DeliveryNote, InvoiceDocumentType.Invoice) => true,
+        _ => false,
+    };
 
     private static Invoice CloneHeader(
         Invoice source,

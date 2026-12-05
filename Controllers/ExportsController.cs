@@ -59,4 +59,24 @@ public sealed class ExportsController(IExportService exports) : ApiControllerBas
         [FromQuery] InvoiceStatus? status = null,
         CancellationToken ct = default)
         => (await exports.ExportExpensesCsvAsync(from, to, status, ct)).ToFileResult(this);
+
+    /// <summary>Kontrolný výkaz DPH (KV) for one calendar month.</summary>
+    [HttpGet("kontrolny-vykaz.xml")]
+    [Produces("application/xml")]
+    [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
+    public async Task<ActionResult> KontrolnyVykaz(
+        [FromQuery] int year,
+        [FromQuery] int month,
+        CancellationToken ct = default)
+        => (await exports.ExportKontrolnyVykazAsync(year, month, ct)).ToFileResult(this);
+
+    /// <summary>Súhrnný výkaz (EC sales list) for one calendar month.</summary>
+    [HttpGet("suhrnny-vykaz.xml")]
+    [Produces("application/xml")]
+    [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
+    public async Task<ActionResult> SuhrnnyVykaz(
+        [FromQuery] int year,
+        [FromQuery] int month,
+        CancellationToken ct = default)
+        => (await exports.ExportSuhrnnyVykazAsync(year, month, ct)).ToFileResult(this);
 }

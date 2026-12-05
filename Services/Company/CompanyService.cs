@@ -17,7 +17,8 @@ public class CompanyService(
     ILogoStorageService logos,
     ITenantContext tenant,
     IAuditLogService audit,
-    IFioTokenProtector fioTokens) : ICompanyService
+    IFioTokenProtector fioTokens,
+    ICompanyAccess access) : ICompanyService
 {
     public async Task<CompanySettingsResponse> GetAsync(CancellationToken ct = default)
     {
@@ -57,6 +58,9 @@ public class CompanyService(
                 "IČ DPH is required when the company is a VAT payer.",
                 ErrorCodes.BadRequest);
 
+        if (await RequireManageAsync(ct) is { } denied)
+            return Fail(denied);
+
         var company = await GetOrCreateAsync(ct);
         CompanyMapper.Apply(company, request);
         await SaveAndInvalidateAsync(ct);
@@ -68,6 +72,9 @@ public class CompanyService(
         UpdateCompanyDefaultsRequest request,
         CancellationToken ct = default)
     {
+        if (await RequireManageAsync(ct) is { } denied)
+            return Fail(denied);
+
         var company = await GetOrCreateAsync(ct);
         CompanyMapper.ApplyDefaults(company, request);
         await SaveAndInvalidateAsync(ct);
@@ -79,6 +86,9 @@ public class CompanyService(
         UpdateCompanyBankRequest request,
         CancellationToken ct = default)
     {
+        if (await RequireManageAsync(ct) is { } denied)
+            return Fail(denied);
+
         var company = await GetOrCreateAsync(ct);
         CompanyMapper.ApplyBank(company, request);
         if (request.FioBankToken is not null)
@@ -97,6 +107,9 @@ public class CompanyService(
         UpdateCompanyBrandingRequest request,
         CancellationToken ct = default)
     {
+        if (await RequireManageAsync(ct) is { } denied)
+            return Fail(denied);
+
         var company = await GetOrCreateAsync(ct);
         CompanyMapper.ApplyBranding(company, request);
         await SaveAndInvalidateAsync(ct);
@@ -108,6 +121,9 @@ public class CompanyService(
         UpdateCompanyContactRequest request,
         CancellationToken ct = default)
     {
+        if (await RequireManageAsync(ct) is { } denied)
+            return Fail(denied);
+
         var company = await GetOrCreateAsync(ct);
         CompanyMapper.ApplyContact(company, request);
         await SaveAndInvalidateAsync(ct);
@@ -126,6 +142,9 @@ public class CompanyService(
                 saved.StatusCode,
                 saved.ErrorCode);
 
+        if (await RequireManageAsync(ct) is { } denied)
+            return Fail(denied);
+
         var company = await GetOrCreateAsync(ct);
         var previous = company.LogoUrl;
         company.LogoUrl = saved.Data;
@@ -142,6 +161,9 @@ public class CompanyService(
     public async Task<ServiceResult<CompanySettingsResponse>> DeleteLogoAsync(
         CancellationToken ct = default)
     {
+        if (await RequireManageAsync(ct) is { } denied)
+            return Fail(denied);
+
         var company = await GetOrCreateAsync(ct);
         var previous = company.LogoUrl;
         company.LogoUrl = null;
@@ -151,6 +173,72 @@ public class CompanyService(
         await WriteCompanyUpdatedAsync(company, "logo", ct);
         return ServiceResult<CompanySettingsResponse>.Ok(CompanyMapper.ToResponse(company));
     }
+
+    public async Task<PeriodLockResponse> GetPeriodLockAsync(CancellationToken ct = default)
+    {
+        var company = await GetOrCreateAsync(ct);
+        return new PeriodLockResponse(company.BooksLockedThrough);
+    }
+
+    public async Task<ServiceResult<PeriodLockResponse>> LockPeriodAsync(
+        SetPeriodLockRequest request,
+        CancellationToken ct = default)
+    {
+        if (await access.RequireAsync(CompanyPermission.LockPeriod, ct) is { } denied)
+            return ServiceResult<PeriodLockResponse>.Fail(denied.Error!, denied.StatusCode, denied.ErrorCode);
+
+        if (!AccountingPeriod.IsMonthEnd(request.Through))
+            return ServiceResult<PeriodLockResponse>.BadRequest(
+                "Lock date must be the last day of a month.",
+                ErrorCodes.InvalidDateRange);
+
+        var company = await GetOrCreateAsync(ct);
+        if (company.BooksLockedThrough is { } current && request.Through < current)
+            return ServiceResult<PeriodLockResponse>.Conflict(
+                $"Books are already locked through {current:yyyy-MM-dd}. Unlock before moving the lock backward.",
+                ErrorCodes.PeriodLocked);
+
+        company.BooksLockedThrough = request.Through;
+        company.UpdatedAt = DateTime.UtcNow;
+        await SaveAndInvalidateAsync(ct);
+        await audit.WriteAsync(
+            AuditAction.PeriodLocked,
+            "Company",
+            company.Id,
+            company.Ico,
+            $"Účtovné obdobie uzamknuté do {request.Through:yyyy-MM-dd}.",
+            company.Id,
+            new { through = request.Through.ToString("yyyy-MM-dd") },
+            ct);
+        return ServiceResult<PeriodLockResponse>.Ok(new PeriodLockResponse(company.BooksLockedThrough));
+    }
+
+    public async Task<ServiceResult<PeriodLockResponse>> UnlockPeriodAsync(CancellationToken ct = default)
+    {
+        if (await access.RequireAsync(CompanyPermission.UnlockPeriod, ct) is { } denied)
+            return ServiceResult<PeriodLockResponse>.Fail(denied.Error!, denied.StatusCode, denied.ErrorCode);
+
+        var company = await GetOrCreateAsync(ct);
+        company.BooksLockedThrough = null;
+        company.UpdatedAt = DateTime.UtcNow;
+        await SaveAndInvalidateAsync(ct);
+        await audit.WriteAsync(
+            AuditAction.PeriodUnlocked,
+            "Company",
+            company.Id,
+            company.Ico,
+            "Účtovné obdobie odomknuté.",
+            company.Id,
+            null,
+            ct);
+        return ServiceResult<PeriodLockResponse>.Ok(new PeriodLockResponse(null));
+    }
+
+    private async Task<ServiceResult?> RequireManageAsync(CancellationToken ct) =>
+        await access.RequireAsync(CompanyPermission.ManageCompany, ct);
+
+    private static ServiceResult<CompanySettingsResponse> Fail(ServiceResult error) =>
+        ServiceResult<CompanySettingsResponse>.Fail(error.Error!, error.StatusCode, error.ErrorCode);
 
     private async Task WriteCompanyUpdatedAsync(
         CompanySettings company,
@@ -170,25 +258,12 @@ public class CompanyService(
 
     private async Task<CompanySettings> GetOrCreateAsync(CancellationToken ct)
     {
-        var userId = await tenant.GetUserIdAsync(ct);
-        var company = await db.CompanySettings.FirstOrDefaultAsync(c => c.UserId == userId, ct);
+        var companyId = await tenant.GetCompanyIdAsync(ct);
+        var company = await db.CompanySettings.FirstOrDefaultAsync(c => c.Id == companyId, ct);
         if (company is not null)
             return company;
 
-        company = new CompanySettings
-        {
-            UserId = userId,
-            Name = string.Empty,
-            DefaultDueDays = 14,
-            DefaultVatRate = 23m,
-            DefaultCurrency = "EUR",
-            DefaultPaymentMethod = "bank_transfer",
-            Country = "SK",
-            IsVatPayer = true
-        };
-        db.CompanySettings.Add(company);
-        await db.SaveChangesAsync(ct);
-        return company;
+        throw new InvalidOperationException($"Company {companyId} was not found.");
     }
 
     private async Task SaveAndInvalidateAsync(CancellationToken ct)

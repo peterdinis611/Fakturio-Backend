@@ -153,9 +153,9 @@ public class CustomerService(
             overdue,
             cancelled,
             SumSigned(invoices.Where(i => i.Status != InvoiceStatus.Cancelled)),
-            SumSigned(invoices.Where(i => i.Status == InvoiceStatus.Paid)),
-            SumSigned(invoices.Where(i => i.Status is InvoiceStatus.Issued or InvoiceStatus.Overdue)),
-            SumSigned(invoices.Where(i => InvoiceMapper.IsOverdue(i, today) || i.Status == InvoiceStatus.Overdue)),
+            invoices.Where(i => i.Status != InvoiceStatus.Cancelled).Sum(InvoiceMapper.SignedSettled),
+            invoices.Where(i => i.Status is InvoiceStatus.Issued or InvoiceStatus.Overdue).Sum(InvoiceMapper.SignedOpen),
+            invoices.Where(i => InvoiceMapper.IsOverdue(i, today) || i.Status == InvoiceStatus.Overdue).Sum(InvoiceMapper.SignedOpen),
             invoices.FirstOrDefault()?.Currency ?? "EUR",
             invoices.Count == 0 ? null : invoices.Max(i => i.IssueDate));
     }

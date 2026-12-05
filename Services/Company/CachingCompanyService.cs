@@ -104,6 +104,17 @@ public sealed class CachingCompanyService(
         CancellationToken ct = default)
         => inner.DeleteLogoAsync(ct);
 
+    public Task<PeriodLockResponse> GetPeriodLockAsync(CancellationToken ct = default)
+        => inner.GetPeriodLockAsync(ct);
+
+    public Task<ServiceResult<PeriodLockResponse>> LockPeriodAsync(
+        SetPeriodLockRequest request,
+        CancellationToken ct = default)
+        => inner.LockPeriodAsync(request, ct);
+
+    public Task<ServiceResult<PeriodLockResponse>> UnlockPeriodAsync(CancellationToken ct = default)
+        => inner.UnlockPeriodAsync(ct);
+
     private HybridCacheEntryOptions CompanyEntryOptions() =>
         new()
         {

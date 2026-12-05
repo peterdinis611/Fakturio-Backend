@@ -27,8 +27,7 @@ public static class SkVatXml
 
         return Write(writer =>
         {
-            writer.WriteStartElement("KontrolnyVykaz");
-            writer.WriteAttributeString("xmlns", "urn:fakturio:sk:kv-dph:1");
+            writer.WriteStartElement("KontrolnyVykaz", "urn:fakturio:sk:kv-dph:1");
             WriteHeader(writer, company, year, month, "R");
 
             writer.WriteStartElement("A1");
@@ -77,8 +76,7 @@ public static class SkVatXml
 
         return Write(writer =>
         {
-            writer.WriteStartElement("SuhrnnyVykaz");
-            writer.WriteAttributeString("xmlns", "urn:fakturio:sk:sv-dph:1");
+            writer.WriteStartElement("SuhrnnyVykaz", "urn:fakturio:sk:sv-dph:1");
             WriteHeader(writer, company, year, month, "R");
             writer.WriteElementString("KodDodania", "2");
             writer.WriteElementString("ReferencnaSadzba", Money(referenceVatRate));

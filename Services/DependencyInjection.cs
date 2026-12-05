@@ -23,7 +23,6 @@ using Fakturio.Api.Services.Reminders;
 using Fakturio.Api.Services.BullMq;
 using Fakturio.Api.Services.Notifications;
 using Fakturio.Api.Services.Reports;
-using Fakturio.Api.Services.Resume;
 using Fakturio.Api.Services.Search;
 using Fakturio.Api.Services.ServiceCatalog;
 using Fakturio.Api.Services.Tenancy;
@@ -390,6 +389,8 @@ public static class DependencyInjection
         services.AddScoped<IAuditLogService, AuditLogService>();
 
         services.AddScoped<IInvoiceNumberService, InvoiceNumberService>();
+        services.AddScoped<ICompanyAccess, CompanyAccess>();
+        services.AddScoped<IPaymentLedgerService, PaymentLedgerService>();
         services.AddScoped<IInvoiceService, InvoiceService>();
         services.AddScoped<IInvoicePdfService, InvoicePdfService>();
         services.AddScoped<IInvoiceIsdocService, InvoiceIsdocService>();
@@ -420,7 +421,6 @@ public static class DependencyInjection
         services.AddScoped<IBankPaymentImport>(sp => sp.GetRequiredService<FioBankService>());
         services.AddScoped<Psd2SandboxPaymentImport>();
         services.AddScoped<IPaymentImportService, PaymentImportService>();
-        services.AddScoped<IResumeService, ResumeService>();
         services.AddScoped<INoteService, NoteService>();
         services.AddScoped<IUserService, UserService>();
         services.AddScoped<IGdprService, GdprService>();

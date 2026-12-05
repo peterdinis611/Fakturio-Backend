@@ -6,6 +6,7 @@ using Fakturio.Api.Interfaces;
 using Fakturio.Api.Mapping;
 using Fakturio.Api.Models;
 using Fakturio.Api.Services.Common;
+using Fakturio.Api.Services.Company;
 using Fakturio.Api.Services.Invoices;
 using Microsoft.EntityFrameworkCore;
 
@@ -311,6 +312,8 @@ public sealed class RecurringInvoiceService(
 
         var company = await db.CompanySettings.AsNoTracking()
             .FirstOrDefaultAsync(c => c.Id == template.CompanyId, ct);
+        if (AccountingPeriod.IsClosed(company?.BooksLockedThrough, issueDate))
+            return null;
         var customer = template.Customer
             ?? await db.Customers.FirstOrDefaultAsync(
                 c => c.Id == template.CustomerId && c.CompanyId == template.CompanyId, ct);

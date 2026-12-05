@@ -38,4 +38,12 @@ public interface ICompanyService
         CancellationToken ct = default);
 
     Task<ServiceResult<CompanySettingsResponse>> DeleteLogoAsync(CancellationToken ct = default);
+
+    Task<PeriodLockResponse> GetPeriodLockAsync(CancellationToken ct = default);
+
+    Task<ServiceResult<PeriodLockResponse>> LockPeriodAsync(
+        SetPeriodLockRequest request,
+        CancellationToken ct = default);
+
+    Task<ServiceResult<PeriodLockResponse>> UnlockPeriodAsync(CancellationToken ct = default);
 }

@@ -88,4 +88,21 @@ public sealed class CompanyController(ICompanyService company) : ApiControllerBa
     [ProducesResponseType(typeof(CompanySettingsResponse), StatusCodes.Status200OK)]
     public async Task<ActionResult<CompanySettingsResponse>> DeleteLogo(CancellationToken ct)
         => (await company.DeleteLogoAsync(ct)).ToActionResult(this);
+
+    [HttpGet("period-lock")]
+    [ProducesResponseType(typeof(PeriodLockResponse), StatusCodes.Status200OK)]
+    public async Task<ActionResult<PeriodLockResponse>> GetPeriodLock(CancellationToken ct)
+        => Ok(await company.GetPeriodLockAsync(ct));
+
+    [HttpPut("period-lock")]
+    [ProducesResponseType(typeof(PeriodLockResponse), StatusCodes.Status200OK)]
+    public async Task<ActionResult<PeriodLockResponse>> LockPeriod(
+        [FromBody] SetPeriodLockRequest request,
+        CancellationToken ct)
+        => (await company.LockPeriodAsync(request, ct)).ToActionResult(this);
+
+    [HttpDelete("period-lock")]
+    [ProducesResponseType(typeof(PeriodLockResponse), StatusCodes.Status200OK)]
+    public async Task<ActionResult<PeriodLockResponse>> UnlockPeriod(CancellationToken ct)
+        => (await company.UnlockPeriodAsync(ct)).ToActionResult(this);
 }

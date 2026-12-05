@@ -1,6 +1,7 @@
 using Fakturio.Api.Common;
 using Fakturio.Api.Dtos;
 using Fakturio.Api.Models;
+using Fakturio.Api.Services.Company;
 using FluentValidation;
 
 namespace Fakturio.Api.Validation;
@@ -236,5 +237,55 @@ public class FinalizeProformaRequestValidator : AbstractValidator<FinalizeProfor
             .GreaterThanOrEqualTo(x => x.IssueDate ?? DateOnly.FromDateTime(DateTime.UtcNow))
             .When(x => x.DueDate.HasValue)
             .WithMessage("Due date cannot be before issue date.");
+    }
+}
+
+public class RecordPaymentRequestValidator : AbstractValidator<RecordPaymentRequest>
+{
+    public RecordPaymentRequestValidator()
+    {
+        RuleFor(x => x.Amount)
+            .GreaterThan(0)
+            .When(x => x.Amount.HasValue)
+            .WithMessage("Payment amount must be greater than zero.");
+
+        RuleFor(x => x.Note).MaximumLength(500);
+        RuleFor(x => x.Counterparty).MaximumLength(200);
+        RuleFor(x => x.VariableSymbol).MaximumLength(20);
+        RuleFor(x => x.Source).MaximumLength(32);
+    }
+}
+
+public class AllocatePaymentRequestValidator : AbstractValidator<AllocatePaymentRequest>
+{
+    public AllocatePaymentRequestValidator()
+    {
+        RuleFor(x => x.InvoiceId).NotEmpty();
+        RuleFor(x => x.Amount)
+            .GreaterThan(0)
+            .When(x => x.Amount.HasValue);
+    }
+}
+
+public class ConvertDocumentRequestValidator : AbstractValidator<ConvertDocumentRequest>
+{
+    public ConvertDocumentRequestValidator()
+    {
+        RuleFor(x => x.DocumentType)
+            .Must(t => t is InvoiceDocumentType.Invoice
+                or InvoiceDocumentType.DeliveryNote
+                or InvoiceDocumentType.SalesOrder)
+            .WithMessage("Target must be a sales order, delivery note, or invoice.");
+        RuleFor(x => x.Notes).MaximumLength(2000);
+    }
+}
+
+public class SetPeriodLockRequestValidator : AbstractValidator<SetPeriodLockRequest>
+{
+    public SetPeriodLockRequestValidator()
+    {
+        RuleFor(x => x.Through)
+            .Must(AccountingPeriod.IsMonthEnd)
+            .WithMessage("Lock date must be the last day of a month.");
     }
 }

@@ -33,6 +33,16 @@ public interface IExportService
         DateOnly? to,
         InvoiceStatus? status,
         CancellationToken ct = default);
+
+    Task<ServiceResult<ExportFile>> ExportKontrolnyVykazAsync(
+        int year,
+        int month,
+        CancellationToken ct = default);
+
+    Task<ServiceResult<ExportFile>> ExportSuhrnnyVykazAsync(
+        int year,
+        int month,
+        CancellationToken ct = default);
 }
 
 public record ExportFile(

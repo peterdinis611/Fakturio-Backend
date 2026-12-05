@@ -13,7 +13,8 @@ public sealed class InvoicesController(
     IInvoicePdfService pdfs,
     IInvoiceIsdocService isdoc,
     IInvoicePublicLinkService publicLinks,
-    IInvoiceEmailService emails) : ApiControllerBase
+    IInvoiceEmailService emails,
+    IPaymentLedgerService payments) : ApiControllerBase
 {
     [HttpGet]
     [ProducesResponseType(typeof(PagedResponse<InvoiceListItemResponse>), StatusCodes.Status200OK)]
@@ -140,6 +141,25 @@ public sealed class InvoicesController(
         => (await invoices.MarkPaidAsync(id, request ?? new MarkInvoicePaidRequest(null), ct))
             .ToActionResult(this);
 
+    [HttpGet("{id:guid}/payments")]
+    [ProducesResponseType(typeof(IReadOnlyList<InvoicePaymentResponse>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<IReadOnlyList<InvoicePaymentResponse>>> ListPayments(
+        Guid id,
+        CancellationToken ct)
+        => Ok(await payments.ListForInvoiceAsync(id, ct));
+
+    [HttpPost("{id:guid}/payments")]
+    [ProducesResponseType(typeof(RecordPaymentResponse), StatusCodes.Status200OK)]
+    public async Task<ActionResult<RecordPaymentResponse>> RecordPayment(
+        Guid id,
+        [FromBody] RecordPaymentRequest? request,
+        CancellationToken ct)
+        => (await payments.RecordAsync(
+                id,
+                request ?? new RecordPaymentRequest(null, null, null, null, null),
+                ct))
+            .ToActionResult(this);
+
     [HttpPost("{id:guid}/cancel")]
     [ProducesResponseType(typeof(InvoiceStatusResponse), StatusCodes.Status200OK)]
     public async Task<ActionResult<InvoiceStatusResponse>> Cancel(
@@ -200,6 +220,17 @@ public sealed class InvoicesController(
             id,
             request ?? new FinalizeProformaRequest(null, null, null),
             ct);
+        return result.ToActionResult(this, nameof(Get), i => new { id = i.Id });
+    }
+
+    [HttpPost("{id:guid}/convert")]
+    [ProducesResponseType(typeof(InvoiceResponse), StatusCodes.Status201Created)]
+    public async Task<ActionResult<InvoiceResponse>> Convert(
+        Guid id,
+        [FromBody] ConvertDocumentRequest request,
+        CancellationToken ct)
+    {
+        var result = await invoices.ConvertAsync(id, request, ct);
         return result.ToActionResult(this, nameof(Get), i => new { id = i.Id });
     }
 

@@ -38,6 +38,7 @@ internal static class PaymentImportMatcher
                 i.Number,
                 i.VariableSymbol,
                 i.Total,
+                i.AmountPaid,
                 i.Currency,
                 i.Status
             })
@@ -106,20 +107,31 @@ internal static class PaymentImportMatcher
 
             if (source.Amount.HasValue)
             {
-                var delta = inv.Total - source.Amount.Value;
+                var open = inv.Total - inv.AmountPaid;
+                if (open < 0)
+                    open = 0;
+                var delta = open - source.Amount.Value;
+                if (source.Amount.Value > open + AmountTolerance && source.Amount.Value > AmountTolerance)
+                {
+                    partial++;
+                    rows.Add(Row(source, "overpayment", inv.Id, inv.Number, inv.Total, inv.Currency,
+                        $"Overpayment (CSV {source.Amount.Value:0.00}, open {open:0.00} {inv.Currency}). The excess stays as unallocated credit."));
+                    continue;
+                }
+
                 if (delta > AmountTolerance && source.Amount.Value > AmountTolerance)
                 {
                     partial++;
                     rows.Add(Row(source, "partial", inv.Id, inv.Number, inv.Total, inv.Currency,
-                        $"Partial payment (CSV {source.Amount.Value:0.00} of invoice {inv.Total:0.00} {inv.Currency})."));
+                        $"Partial payment (CSV {source.Amount.Value:0.00} of open {open:0.00} {inv.Currency})."));
                     continue;
                 }
 
-                if (Math.Abs(source.Amount.Value - inv.Total) > AmountTolerance)
+                if (Math.Abs(source.Amount.Value - open) > AmountTolerance && open <= AmountTolerance)
                 {
                     unmatched++;
                     rows.Add(Row(source, "amount_mismatch", inv.Id, inv.Number, inv.Total, inv.Currency,
-                        $"Amount differs (CSV {source.Amount.Value:0.00} vs invoice {inv.Total:0.00})."));
+                        $"Amount differs (CSV {source.Amount.Value:0.00} vs open {open:0.00})."));
                     continue;
                 }
             }

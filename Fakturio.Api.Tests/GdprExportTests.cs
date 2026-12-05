@@ -44,9 +44,7 @@ public class GdprExportTests
         const string password = "Test1234!";
         await DemoAuth.RegisterAndLoginAsync(client, email, password);
 
-        // Ensure company + resume + prefs exist before delete (RelatedInvoice / orphans).
         (await client.GetAsync("/api/customers")).EnsureSuccessStatusCode();
-        (await client.GetAsync("/api/resume")).EnsureSuccessStatusCode();
         (await client.GetAsync("/api/notifications/preferences")).EnsureSuccessStatusCode();
 
         var bad = await client.PostAsJsonAsync(
@@ -75,8 +73,7 @@ public class GdprExportTests
 
         // Seed company readiness + customer via demo-like paths is heavy;
         // create two invoices then credit-note linkage when possible via API.
-        // Soft check: delete must not 500 even after resume/notifications exist.
-        (await client.GetAsync("/api/resume")).EnsureSuccessStatusCode();
+        (await client.GetAsync("/api/notifications/preferences")).EnsureSuccessStatusCode();
         var del = await client.PostAsJsonAsync(
             "/api/gdpr/delete-account",
             new DeleteAccountRequest(password, "ZMAZAT"));

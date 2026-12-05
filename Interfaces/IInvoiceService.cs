@@ -50,6 +50,11 @@ public interface IInvoiceService
         FinalizeProformaRequest request,
         CancellationToken ct = default);
 
+    Task<ServiceResult<InvoiceResponse>> ConvertAsync(
+        Guid sourceId,
+        ConvertDocumentRequest request,
+        CancellationToken ct = default);
+
     Task<ServiceResult> DeleteAsync(Guid id, CancellationToken ct = default);
 
     Task<InvoiceStatsResponse> GetStatsAsync(

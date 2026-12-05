@@ -69,12 +69,6 @@ public sealed class GdprService(
             .ToListAsync(ct);
         var notificationPrefs = await db.NotificationPreferences.AsNoTracking()
             .FirstOrDefaultAsync(p => p.UserId == userId, ct);
-        var resumeProfile = await db.ResumeProfiles.AsNoTracking()
-            .FirstOrDefaultAsync(p => p.UserId == userId, ct);
-        var resumeEntries = await db.ResumeEntries.AsNoTracking()
-            .Where(e => e.UserId == userId)
-            .OrderBy(e => e.SortOrder)
-            .ToListAsync(ct);
         var auditLogs = await db.AuditLogs.AsNoTracking()
             .Where(a => a.ActorUserId == userId || a.CompanyId == companyId)
             .OrderByDescending(a => a.OccurredAt)
@@ -209,8 +203,6 @@ public sealed class GdprService(
                     notificationPrefs.QuietHoursStartUtc,
                     notificationPrefs.QuietHoursEndUtc,
                 },
-            resumeProfile,
-            resumeEntries,
             auditLog = auditLogs.Select(a => new
             {
                 a.OccurredAt,
@@ -230,7 +222,7 @@ public sealed class GdprService(
             ====================================================
 
             Súbor data.json obsahuje účet, firmu, odberateľov, faktúry, katalóg,
-            poznámky, opakované faktúry, notifikácie, resume a audit log
+            poznámky, opakované faktúry, notifikácie a audit log
             (max. 5000 audit / 2000 notifikácií).
 
             Heslá a session tokeny nie sú súčasťou exportu.
@@ -289,8 +281,6 @@ public sealed class GdprService(
 
         await db.Notifications.Where(n => n.UserId == userId).ExecuteDeleteAsync(ct);
         await db.NotificationPreferences.Where(p => p.UserId == userId).ExecuteDeleteAsync(ct);
-        await db.ResumeEntries.Where(e => e.UserId == userId).ExecuteDeleteAsync(ct);
-        await db.ResumeProfiles.Where(p => p.UserId == userId).ExecuteDeleteAsync(ct);
         await db.AuditLogs.Where(a => a.ActorUserId == userId).ExecuteDeleteAsync(ct);
 
         db.ChangeTracker.Clear();
@@ -463,6 +453,9 @@ public sealed class GdprService(
 
         if (invoiceIds.Count > 0)
         {
+            await db.InvoicePayments
+                .Where(p => p.CompanyId == companyId)
+                .ExecuteDeleteAsync(ct);
             await db.InvoiceAttachments
                 .Where(a => a.CompanyId == companyId || invoiceIds.Contains(a.InvoiceId))
                 .ExecuteDeleteAsync(ct);
