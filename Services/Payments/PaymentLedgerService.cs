@@ -232,6 +232,89 @@ public sealed class PaymentLedgerService(
         return rows.Select(p => ToResponse(p, null)).ToList();
     }
 
+    public async Task<IReadOnlyList<InvoicePaymentResponse>> ListFxPendingAsync(CancellationToken ct = default)
+    {
+        var companyId = await tenant.GetCompanyIdAsync(ct);
+        var rows = await db.InvoicePayments.AsNoTracking()
+            .Where(p => p.CompanyId == companyId && p.Currency != "EUR")
+            .Where(p => p.UnitsPerEur == null || (p.InvoiceId != null && p.IssueUnitsPerEur == null))
+            .OrderBy(p => p.PaidAt)
+            .ThenBy(p => p.CreatedAt)
+            .ToListAsync(ct);
+        var invoiceIds = rows.Where(p => p.InvoiceId != null).Select(p => p.InvoiceId!.Value).Distinct().ToList();
+        var numbers = await db.Invoices.AsNoTracking()
+            .Where(i => invoiceIds.Contains(i.Id))
+            .Select(i => new { i.Id, i.Number })
+            .ToDictionaryAsync(i => i.Id, i => i.Number, ct);
+        return rows
+            .Select(p => ToResponse(
+                p,
+                p.InvoiceId is { } id && numbers.TryGetValue(id, out var number) ? number : null))
+            .ToList();
+    }
+
+    public async Task<ServiceResult<RefreshFxResponse>> RefreshFxAsync(Guid paymentId, CancellationToken ct = default)
+    {
+        if (await access.RequireAsync(CompanyPermission.WriteDocuments, ct) is { } denied)
+            return Fail<RefreshFxResponse>(denied);
+
+        var companyId = await tenant.GetCompanyIdAsync(ct);
+        var payment = await db.InvoicePayments
+            .Include(p => p.Invoice)
+            .FirstOrDefaultAsync(p => p.Id == paymentId && p.CompanyId == companyId, ct);
+        if (payment is null)
+            return ServiceResult<RefreshFxResponse>.NotFound("Payment not found.", ErrorCodes.PaymentNotFound);
+
+        var currency = (payment.Currency ?? "EUR").Trim().ToUpperInvariant();
+        string? warning = null;
+        if (currency == "EUR")
+        {
+            ApplyRates(payment, 1m, payment.InvoiceId is null ? null : 1m, payment.InvoiceId is null ? null : 0m);
+        }
+        else
+        {
+            var payRate = await UnitsPerEurAsync(payment.PaidAt, currency, ct);
+            decimal? issueRate = payment.IssueUnitsPerEur;
+            decimal? diff = null;
+            if (payment.Invoice is { } invoice)
+            {
+                issueRate = invoice.IssueFxRate ?? payment.IssueUnitsPerEur
+                    ?? await UnitsPerEurAsync(invoice.IssueDate, currency, ct);
+                diff = FxDifference.InEur(payment.Amount, issueRate, payRate);
+                if (issueRate is not null)
+                    invoice.IssueFxRate ??= issueRate;
+            }
+
+            ApplyRates(payment, payRate, issueRate, diff);
+            if (payRate is null || (payment.InvoiceId is not null && issueRate is null))
+                warning = "Kurz sa nepodarilo načítať. Platba ostáva bez kurzového rozdielu.";
+        }
+
+        if (payment.Invoice is not null)
+            payment.Invoice.UpdatedAt = DateTime.UtcNow;
+        await db.SaveChangesAsync(ct);
+        await cache.InvalidateReportsAsync(companyId, ct);
+
+        return ServiceResult<RefreshFxResponse>.Ok(new RefreshFxResponse(
+            ToResponse(payment, payment.Invoice?.Number),
+            warning));
+    }
+
+    private static void ApplyRates(InvoicePayment payment, decimal? payRate, decimal? issueRate, decimal? diff)
+    {
+        var previous = payment.FxDifferenceEur ?? 0m;
+        payment.UnitsPerEur = payRate;
+        if (payment.InvoiceId is not null)
+        {
+            payment.IssueUnitsPerEur = issueRate;
+            payment.FxDifferenceEur = diff;
+            if (payment.Invoice is not null && diff is not null)
+                payment.Invoice.FxDifferenceEur = Money(payment.Invoice.FxDifferenceEur - previous + diff.Value);
+            else if (payment.Invoice is not null && previous != 0m && diff is null)
+                payment.Invoice.FxDifferenceEur = Money(payment.Invoice.FxDifferenceEur - previous);
+        }
+    }
+
     public async Task<ServiceResult<RecordPaymentResponse>> AllocateAsync(
         Guid paymentId,
         AllocatePaymentRequest request,
@@ -427,6 +510,16 @@ public sealed class PaymentLedgerService(
     private static string? Trim(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
+    private static bool IsFxPending(InvoicePayment payment)
+    {
+        var currency = (payment.Currency ?? "EUR").Trim().ToUpperInvariant();
+        if (currency == "EUR")
+            return false;
+        if (payment.UnitsPerEur is null)
+            return true;
+        return payment.InvoiceId is not null && payment.IssueUnitsPerEur is null;
+    }
+
     private static InvoicePaymentResponse ToResponse(InvoicePayment payment, string? invoiceNumber) => new(
         payment.Id,
         payment.InvoiceId,
@@ -442,7 +535,8 @@ public sealed class PaymentLedgerService(
         payment.UnitsPerEur,
         payment.IssueUnitsPerEur,
         payment.FxDifferenceEur,
-        payment.CreatedAt);
+        payment.CreatedAt,
+        IsFxPending(payment));
 
     private static ServiceResult<T> Fail<T>(ServiceResult error) =>
         ServiceResult<T>.Fail(error.Error!, error.StatusCode, error.ErrorCode);

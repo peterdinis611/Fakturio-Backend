@@ -1,3 +1,4 @@
+using Fakturio.Api.Services.Payments;
 using Fakturio.Api.Services.Search;
 using Microsoft.EntityFrameworkCore;
 
@@ -20,6 +21,7 @@ public static class DatabaseInitializer
             foreach (var migrationId in pending)
                 await InsertHistoryAsync(db, migrationId, ct);
             await SqliteFtsBootstrap.EnsureAsync(db, ct);
+            await LedgerBackfill.ApplyAsync(db, ct);
             return;
         }
 
@@ -28,6 +30,7 @@ public static class DatabaseInitializer
         if (pending.Count == 0)
         {
             await SqliteFtsBootstrap.EnsureAsync(db, ct);
+            await LedgerBackfill.ApplyAsync(db, ct);
             return;
         }
 
@@ -46,6 +49,7 @@ public static class DatabaseInitializer
         }
 
         await SqliteFtsBootstrap.EnsureAsync(db, ct);
+        await LedgerBackfill.ApplyAsync(db, ct);
     }
 
     private static async Task<bool> HasLegacySchemaAsync(AppDbContext db, CancellationToken ct)

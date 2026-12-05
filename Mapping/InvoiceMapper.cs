@@ -122,6 +122,8 @@ public static class InvoiceMapper
         i.DueDate,
         i.Currency,
         i.Total,
+        i.AmountPaid,
+        OpenAmount(i),
         IsOverdue(i, today),
         i.DueDate.DayNumber - today.DayNumber,
         i.ReminderCount,
@@ -162,7 +164,7 @@ public static class InvoiceMapper
         i.DocumentType == InvoiceDocumentType.Invoice
         && i.Status is InvoiceStatus.Issued or InvoiceStatus.Overdue
         && i.DueDate < today
-        && i.PaidAt is null;
+        && OpenAmount(i) > 0.005m;
 
     public static int? DaysUntilDue(Invoice i, DateOnly today)
     {

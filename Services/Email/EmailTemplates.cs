@@ -71,7 +71,10 @@ internal static class EmailTemplates
         string companyName,
         InvoiceReminderItemResponse reminder)
     {
-        var total = reminder.Total.ToString("0.00", CultureInfo.InvariantCulture);
+        var total = reminder.AmountOutstanding.ToString("0.00", CultureInfo.InvariantCulture);
+        var alreadyPaid = reminder.AmountPaid > 0.005m
+            ? $" Už uhradené: {reminder.AmountPaid.ToString("0.00", CultureInfo.InvariantCulture)} {WebUtility.HtmlEncode(reminder.Currency)}."
+            : "";
         var due = reminder.DueDate.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture);
         var subject = reminder.IsOverdue
             ? $"Upomienka · {reminder.Number} po splatnosti"
@@ -89,7 +92,7 @@ internal static class EmailTemplates
             <div style="font-family:Georgia,serif;color:#1a1a1a;line-height:1.5">
               <p>Dobrý deň{Greeting(reminder.CustomerName)},</p>
               <p>pripomíname, že {lead}</p>
-              <p>Suma: <strong>{total} {WebUtility.HtmlEncode(reminder.Currency)}</strong></p>
+              <p>Zostatok na úhradu: <strong>{total} {WebUtility.HtmlEncode(reminder.Currency)}</strong>.{alreadyPaid}</p>
               <p style="margin-top:2rem">{WebUtility.HtmlEncode(companyName)}</p>
             </div>
             """;
@@ -97,7 +100,7 @@ internal static class EmailTemplates
         var text = $"""
             Dobrý deň{GreetingPlain(reminder.CustomerName)},
 
-            pripomíname doklad {reminder.Number} — splatnosť {due}, suma {total} {reminder.Currency}.
+            pripomíname doklad {reminder.Number} — splatnosť {due}, zostatok {total} {reminder.Currency}.{(reminder.AmountPaid > 0.005m ? $" Už uhradené {reminder.AmountPaid.ToString("0.00", CultureInfo.InvariantCulture)} {reminder.Currency}." : "")}
 
             {companyName}
             """;

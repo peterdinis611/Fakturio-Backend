@@ -62,7 +62,7 @@ public class InvoiceService(
                 && i.DocumentType == InvoiceDocumentType.Invoice
                 && (i.Status == InvoiceStatus.Issued || i.Status == InvoiceStatus.Overdue)
                 && i.DueDate < today
-                && i.PaidAt == null);
+                && i.AmountPaid < i.Total);
         }
 
         if (search is not null)
@@ -923,7 +923,7 @@ public class InvoiceService(
             .Where(i =>
                 i.DocumentType == InvoiceDocumentType.Invoice
                 && (i.Status == InvoiceStatus.Issued || i.Status == InvoiceStatus.Overdue)
-                && i.PaidAt == null);
+                && i.AmountPaid < i.Total);
 
         // API calls are tenant-scoped; background jobs see all companies.
         try
@@ -1003,7 +1003,7 @@ public class InvoiceService(
                 i.DocumentType == InvoiceDocumentType.Invoice
                 && i.Status == InvoiceStatus.Issued
                 && i.DueDate < today
-                && i.PaidAt == null)
+                && i.AmountPaid < i.Total)
             .ToListAsync(ct);
 
         foreach (var invoice in overdue)

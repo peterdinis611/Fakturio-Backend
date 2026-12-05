@@ -32,7 +32,13 @@ public record InvoicePaymentResponse(
     decimal? UnitsPerEur,
     decimal? IssueUnitsPerEur,
     decimal? FxDifferenceEur,
-    DateTime CreatedAt
+    DateTime CreatedAt,
+    bool FxPending
+);
+
+public record RefreshFxResponse(
+    InvoicePaymentResponse Payment,
+    string? FxWarning
 );
 
 public record RecordPaymentResponse(

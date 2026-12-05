@@ -16,6 +16,10 @@ public interface IPaymentLedgerService
 
     Task<IReadOnlyList<InvoicePaymentResponse>> ListUnallocatedAsync(CancellationToken ct = default);
 
+    Task<IReadOnlyList<InvoicePaymentResponse>> ListFxPendingAsync(CancellationToken ct = default);
+
+    Task<ServiceResult<RefreshFxResponse>> RefreshFxAsync(Guid paymentId, CancellationToken ct = default);
+
     Task<ServiceResult<RecordPaymentResponse>> AllocateAsync(
         Guid paymentId,
         AllocatePaymentRequest request,

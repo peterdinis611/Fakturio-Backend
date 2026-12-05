@@ -75,6 +75,12 @@ public static class InvoiceLegalTexts
         return "platca_dph";
     }
 
+    public static bool IsEuMember(string? country)
+    {
+        var code = (country ?? "").Trim().ToUpperInvariant();
+        return EuCountries.Contains(code);
+    }
+
     public static bool IsReverseCharge(Invoice invoice)
     {
         if (!invoice.SellerIsVatPayer)

@@ -64,7 +64,10 @@ public sealed class SignalHubReminderNotifier(
                 : $"Splatnosť o {reminder.DaysUntilDue} d. · {reminder.Number}";
 
         var body =
-            $"{reminder.CustomerName} · {reminder.Total:0.00} {reminder.Currency}"
+            $"{reminder.CustomerName} · zostatok {reminder.AmountOutstanding:0.00} {reminder.Currency}"
+            + (reminder.AmountPaid > 0.005m
+                ? $" · uhradené {reminder.AmountPaid:0.00}"
+                : "")
             + (string.IsNullOrWhiteSpace(reminder.CustomerEmail)
                 ? ""
                 : $" · {reminder.CustomerEmail}");

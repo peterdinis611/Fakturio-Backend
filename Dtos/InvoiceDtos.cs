@@ -194,6 +194,8 @@ public record InvoiceReminderItemResponse(
     DateOnly DueDate,
     string Currency,
     decimal Total,
+    decimal AmountPaid,
+    decimal AmountOutstanding,
     bool IsOverdue,
     int DaysUntilDue,
     int ReminderCount,

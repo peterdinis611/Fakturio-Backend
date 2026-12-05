@@ -155,7 +155,7 @@ public class ReportService(AppDbContext db, ITenantContext tenant) : IReportServ
             .AsNoTracking()
             .Where(i =>
                 (i.Status == InvoiceStatus.Issued || i.Status == InvoiceStatus.Overdue)
-                && i.PaidAt == null)
+                && i.AmountPaid < i.Total)
             .ToListAsync(ct);
 
         var definitions = new (string Key, string Label, int From, int? To)[]
@@ -185,11 +185,11 @@ public class ReportService(AppDbContext db, ITenantContext tenant) : IReportServ
                 def.From == int.MinValue ? 0 : def.From,
                 def.To,
                 items.Count,
-                items.Sum(i => i.Total));
+                items.Sum(InvoiceMapper.OpenAmount));
         }).ToList();
 
         var largest = open
-            .OrderByDescending(i => i.Total)
+            .OrderByDescending(InvoiceMapper.OpenAmount)
             .ThenBy(i => i.DueDate)
             .Take(largestLimit)
             .Select(i => new AgingInvoiceItem(
@@ -198,7 +198,7 @@ public class ReportService(AppDbContext db, ITenantContext tenant) : IReportServ
                 i.CustomerName,
                 i.DueDate,
                 Math.Max(0, today.DayNumber - i.DueDate.DayNumber),
-                i.Total,
+                InvoiceMapper.OpenAmount(i),
                 i.Currency,
                 i.Status))
             .ToList();
@@ -206,7 +206,7 @@ public class ReportService(AppDbContext db, ITenantContext tenant) : IReportServ
         return Ok(new AgingReportResponse(
             today,
             DefaultCurrency,
-            open.Sum(i => i.Total),
+            open.Sum(InvoiceMapper.OpenAmount),
             buckets,
             largest));
     }

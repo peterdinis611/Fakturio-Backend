@@ -14,6 +14,17 @@ public sealed class PaymentsController(IPaymentLedgerService payments) : ApiCont
         CancellationToken ct)
         => Ok(await payments.ListUnallocatedAsync(ct));
 
+    [HttpGet("fx-pending")]
+    [ProducesResponseType(typeof(IReadOnlyList<InvoicePaymentResponse>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<IReadOnlyList<InvoicePaymentResponse>>> FxPending(
+        CancellationToken ct)
+        => Ok(await payments.ListFxPendingAsync(ct));
+
+    [HttpPost("{id:guid}/refresh-fx")]
+    [ProducesResponseType(typeof(RefreshFxResponse), StatusCodes.Status200OK)]
+    public async Task<ActionResult<RefreshFxResponse>> RefreshFx(Guid id, CancellationToken ct)
+        => (await payments.RefreshFxAsync(id, ct)).ToActionResult(this);
+
     [HttpPost("{id:guid}/allocate")]
     [ProducesResponseType(typeof(RecordPaymentResponse), StatusCodes.Status200OK)]
     public async Task<ActionResult<RecordPaymentResponse>> Allocate(

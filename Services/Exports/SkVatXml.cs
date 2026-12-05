@@ -53,6 +53,10 @@ public static class SkVatXml
                 WriteInvoiceRows(writer, invoice, invoice.CustomerIcDph, sign: -1);
             writer.WriteEndElement();
 
+            writer.WriteStartElement("OSS");
+            WriteOss(writer, issued);
+            writer.WriteEndElement();
+
             writer.WriteEndElement();
         });
     }
@@ -64,14 +68,16 @@ public static class SkVatXml
         int month,
         decimal referenceVatRate)
     {
-        var groups = documents
+        var lines = documents
             .Where(i => i.Flow == DocumentFlow.Issued)
             .Where(i => i.DocumentType is InvoiceDocumentType.Invoice or InvoiceDocumentType.CreditNote)
             .Where(i => i.Status is InvoiceStatus.Issued or InvoiceStatus.Paid or InvoiceStatus.Overdue)
             .Where(InvoiceLegalTexts.IsReverseCharge)
             .Where(i => !string.IsNullOrWhiteSpace(i.CustomerIcDph))
-            .GroupBy(i => i.CustomerIcDph!.Trim().ToUpperInvariant())
-            .OrderBy(g => g.Key)
+            .SelectMany(i => ReferenceBases(i, referenceVatRate))
+            .GroupBy(line => (Ic: line.IcDph, line.Rate, line.FromDocument))
+            .OrderBy(g => g.Key.Ic)
+            .ThenBy(g => g.Key.Rate)
             .ToList();
 
         return Write(writer =>
@@ -79,30 +85,114 @@ public static class SkVatXml
             writer.WriteStartElement("SuhrnnyVykaz", "urn:fakturio:sk:sv-dph:1");
             WriteHeader(writer, company, year, month, "R");
             writer.WriteElementString("KodDodania", "2");
-            writer.WriteElementString("ReferencnaSadzba", Money(referenceVatRate));
 
             writer.WriteStartElement("Odberatelia");
-            foreach (var group in groups)
+            foreach (var group in lines)
             {
                 var sample = group.First();
-                var signBase = group.Sum(i =>
-                {
-                    var sign = i.DocumentType == InvoiceDocumentType.CreditNote ? -1m : 1m;
-                    return i.Subtotal * sign;
-                });
                 writer.WriteStartElement("Odberatel");
-                writer.WriteElementString("IcDph", group.Key);
-                writer.WriteElementString("Krajina", (sample.CustomerCountry ?? "").Trim().ToUpperInvariant());
+                writer.WriteElementString("IcDph", group.Key.Ic);
+                writer.WriteElementString("Krajina", sample.Country);
                 writer.WriteElementString("Kod", "2");
-                writer.WriteElementString("Suma", Money(signBase));
-                writer.WriteElementString("ReferencnaSadzba", Money(referenceVatRate));
-                writer.WriteElementString("PocetDokladov", group.Count().ToString(CultureInfo.InvariantCulture));
+                writer.WriteElementString("Suma", Money(group.Sum(line => line.Base)));
+                writer.WriteElementString("ReferencnaSadzba", Money(group.Key.Rate));
+                writer.WriteElementString(
+                    "ReferencnaSadzbaZdroj",
+                    group.Key.FromDocument ? "sadzba_dokladu" : "predvolena_sadzba_firmy");
+                writer.WriteElementString(
+                    "PocetDokladov",
+                    group.Select(line => line.InvoiceId).Distinct().Count().ToString(CultureInfo.InvariantCulture));
                 writer.WriteEndElement();
             }
 
             writer.WriteEndElement();
             writer.WriteEndElement();
         });
+    }
+
+    /// <summary>
+    /// B2C supplies to another EU member state. Still an accountant worksheet, not a signed eDane filing.
+    /// </summary>
+    private static void WriteOss(XmlWriter writer, IReadOnlyList<Invoice> issued)
+    {
+        var groups = issued
+            .Where(IsOssSupply)
+            .SelectMany(invoice =>
+            {
+                var sign = invoice.DocumentType == InvoiceDocumentType.CreditNote ? -1m : 1m;
+                var country = (invoice.CustomerCountry ?? "").Trim().ToUpperInvariant();
+                return invoice.Items
+                    .GroupBy(item => item.VatRate)
+                    .Select(group => new
+                    {
+                        Country = country,
+                        Rate = group.Key,
+                        Base = sign * group.Sum(item => item.Subtotal),
+                        Vat = sign * group.Sum(item => item.VatAmount),
+                        Id = invoice.Id,
+                    });
+            })
+            .GroupBy(line => (line.Country, line.Rate))
+            .OrderBy(g => g.Key.Country)
+            .ThenBy(g => g.Key.Rate);
+
+        foreach (var group in groups)
+        {
+            writer.WriteStartElement("Krajina");
+            writer.WriteElementString("Kod", group.Key.Country);
+            writer.WriteElementString("Sadzba", Money(group.Key.Rate));
+            writer.WriteElementString("Zaklad", Money(group.Sum(line => line.Base)));
+            writer.WriteElementString("Dan", Money(group.Sum(line => line.Vat)));
+            writer.WriteElementString(
+                "PocetDokladov",
+                group.Select(line => line.Id).Distinct().Count().ToString(CultureInfo.InvariantCulture));
+            writer.WriteEndElement();
+        }
+    }
+
+    private static bool IsOssSupply(Invoice invoice)
+    {
+        if (invoice.DocumentType is not (InvoiceDocumentType.Invoice or InvoiceDocumentType.CreditNote))
+            return false;
+        if (InvoiceLegalTexts.IsReverseCharge(invoice))
+            return false;
+        if (!string.IsNullOrWhiteSpace(invoice.CustomerIcDph))
+            return false;
+
+        var country = (invoice.CustomerCountry ?? "SK").Trim().ToUpperInvariant();
+        return country != "SK" && InvoiceLegalTexts.IsEuMember(country);
+    }
+
+    private readonly record struct ReferenceBase(
+        Guid InvoiceId,
+        string IcDph,
+        string Country,
+        decimal Rate,
+        bool FromDocument,
+        decimal Base);
+
+    private static IEnumerable<ReferenceBase> ReferenceBases(Invoice invoice, decimal fallbackRate)
+    {
+        var sign = invoice.DocumentType == InvoiceDocumentType.CreditNote ? -1m : 1m;
+        var ic = invoice.CustomerIcDph!.Trim().ToUpperInvariant();
+        var country = (invoice.CustomerCountry ?? "").Trim().ToUpperInvariant();
+        var rated = invoice.Items.Where(item => item.VatRate > 0).GroupBy(item => item.VatRate).ToList();
+        if (rated.Count == 0)
+        {
+            yield return new ReferenceBase(invoice.Id, ic, country, fallbackRate, false, sign * invoice.Subtotal);
+            yield break;
+        }
+
+        foreach (var group in rated)
+        {
+            yield return new ReferenceBase(
+                invoice.Id,
+                ic,
+                country,
+                group.Key,
+                true,
+                sign * group.Sum(item => item.Subtotal));
+        }
     }
 
     private static List<Invoice> TaxInvoices(IReadOnlyList<Invoice> documents, DocumentFlow flow) =>

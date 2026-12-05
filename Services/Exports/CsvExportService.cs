@@ -201,15 +201,10 @@ public class CsvExportService(
             .Where(i => i.Status == InvoiceStatus.Issued
                 || i.Status == InvoiceStatus.Paid
                 || i.Status == InvoiceStatus.Overdue)
-            .Where(i => i.IssueDate <= end && (i.DeliveryDate == null || i.DeliveryDate <= end))
-            .ToListAsync(ct);
-        documents = documents
             .Where(i =>
-            {
-                var taxDate = i.DeliveryDate ?? i.IssueDate;
-                return taxDate >= start && taxDate <= end;
-            })
-            .ToList();
+                (i.DeliveryDate != null && i.DeliveryDate >= start && i.DeliveryDate <= end)
+                || (i.DeliveryDate == null && i.IssueDate >= start && i.IssueDate <= end))
+            .ToListAsync(ct);
         return (company, documents);
     }
 
