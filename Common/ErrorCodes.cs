@@ -59,6 +59,9 @@ public static class ErrorCodes
     public const string InvalidFileType = "invalid_file_type";
     public const string CompanyNotReady = "company_not_ready";
 
+    public const string PeriodLocked = "period_locked";
+    public const string PaymentNotFound = "payment_not_found";
+    public const string NothingToPay = "nothing_to_pay";
     public const string InvalidEmail = "invalid_email";
     public const string EmailNotConfigured = "email_not_configured";
     public const string EmailSendFailed = "email_send_failed";

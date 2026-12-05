@@ -45,7 +45,8 @@ public record PaymentImportRowResult(
 public record PaymentImportConfirmResponse(
     int MarkedPaid,
     int Failed,
-    IReadOnlyList<PaymentImportConfirmResult> Results
+    IReadOnlyList<PaymentImportConfirmResult> Results,
+    int PartialApplied = 0
 );
 
 public record PaymentImportConfirmResult(

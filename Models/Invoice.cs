@@ -67,6 +67,15 @@ public class Invoice : ICompanyOwned
     public decimal VatTotal { get; set; }
     public decimal Total { get; set; }
 
+    /// <summary>Sum of payments applied to this document, in <see cref="Currency"/>.</summary>
+    public decimal AmountPaid { get; set; }
+
+    /// <summary>Foreign-currency units per 1 EUR on the issue date. 1 for EUR.</summary>
+    public decimal? IssueFxRate { get; set; }
+
+    /// <summary>Realized FX gain (positive) or loss (negative) in EUR from payments.</summary>
+    public decimal FxDifferenceEur { get; set; }
+
     /// <summary>When true, <see cref="PublicAccessToken"/> unlocks the public invoice page.</summary>
     public bool PublicLinkEnabled { get; set; }
 

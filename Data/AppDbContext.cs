@@ -8,6 +8,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<Customer> Customers => Set<Customer>();
     public DbSet<Invoice> Invoices => Set<Invoice>();
     public DbSet<InvoiceItem> InvoiceItems => Set<InvoiceItem>();
+    public DbSet<InvoicePayment> InvoicePayments => Set<InvoicePayment>();
     public DbSet<InvoiceAttachment> InvoiceAttachments => Set<InvoiceAttachment>();
     public DbSet<CompanySettings> CompanySettings => Set<CompanySettings>();
     public DbSet<CompanyMembership> CompanyMemberships => Set<CompanyMembership>();
@@ -140,6 +141,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             entity.Property(i => i.Subtotal).HasPrecision(18, 2);
             entity.Property(i => i.VatTotal).HasPrecision(18, 2);
             entity.Property(i => i.Total).HasPrecision(18, 2);
+            entity.Property(i => i.AmountPaid).HasPrecision(18, 2);
+            entity.Property(i => i.IssueFxRate).HasPrecision(18, 6);
+            entity.Property(i => i.FxDifferenceEur).HasPrecision(18, 2);
             entity.HasIndex(i => i.Status);
             entity.HasIndex(i => i.IssueDate);
             entity.HasIndex(i => i.DueDate);
@@ -147,6 +151,29 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             entity.HasOne(i => i.Customer)
                 .WithMany(c => c.Invoices)
                 .HasForeignKey(i => i.CustomerId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<InvoicePayment>(entity =>
+        {
+            entity.HasKey(p => p.Id);
+            entity.Property(p => p.CompanyId).IsRequired();
+            entity.Property(p => p.Amount).HasPrecision(18, 2);
+            entity.Property(p => p.Currency).HasMaxLength(3).IsRequired();
+            entity.Property(p => p.VariableSymbol).HasMaxLength(20);
+            entity.Property(p => p.Counterparty).HasMaxLength(200);
+            entity.Property(p => p.Note).HasMaxLength(500);
+            entity.Property(p => p.Source).HasMaxLength(32).IsRequired();
+            entity.Property(p => p.ExternalRef).HasMaxLength(120);
+            entity.Property(p => p.UnitsPerEur).HasPrecision(18, 6);
+            entity.Property(p => p.IssueUnitsPerEur).HasPrecision(18, 6);
+            entity.Property(p => p.FxDifferenceEur).HasPrecision(18, 2);
+            entity.HasIndex(p => p.CompanyId);
+            entity.HasIndex(p => p.InvoiceId);
+            entity.HasIndex(p => new { p.CompanyId, p.ExternalRef });
+            entity.HasOne(p => p.Invoice)
+                .WithMany()
+                .HasForeignKey(p => p.InvoiceId)
                 .OnDelete(DeleteBehavior.Restrict);
         });
 

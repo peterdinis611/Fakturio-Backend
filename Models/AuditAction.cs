@@ -40,4 +40,9 @@ public enum AuditAction
     CompanyInviteAccepted = 35,
     CompanyLeft = 36,
     CompanyErased = 37,
+    PaymentRecorded = 38,
+    PaymentDeleted = 39,
+    DocumentConverted = 40,
+    PeriodLocked = 41,
+    PeriodUnlocked = 42,
 }

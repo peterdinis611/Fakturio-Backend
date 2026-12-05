@@ -42,7 +42,8 @@ public static class CompanyMapper
         c.Notes,
         c.CreatedAt,
         c.UpdatedAt,
-        BuildCompleteness(c)
+        BuildCompleteness(c),
+        c.BooksLockedThrough
     );
 
     public static CompanySummaryResponse ToSummary(CompanySettings c)

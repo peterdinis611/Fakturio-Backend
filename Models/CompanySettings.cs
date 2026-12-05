@@ -59,6 +59,9 @@ public class CompanySettings
     public string? LogoUrl { get; set; }
     public string? Notes { get; set; }
 
+    /// <summary>Inclusive last day of the closed books. Null = nothing locked.</summary>
+    public DateOnly? BooksLockedThrough { get; set; }
+
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 }

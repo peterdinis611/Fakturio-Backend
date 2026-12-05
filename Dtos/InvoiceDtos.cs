@@ -95,7 +95,9 @@ public record InvoiceListItemResponse(
     int? DaysUntilDue,
     Guid? RelatedInvoiceId,
     string? RelatedInvoiceNumber,
-    DateTime CreatedAt
+    DateTime CreatedAt,
+    decimal AmountPaid,
+    decimal AmountOutstanding
 );
 
 public record InvoicePartyResponse(
@@ -146,7 +148,10 @@ public record InvoiceResponse(
     DateTime CreatedAt,
     DateTime UpdatedAt,
     bool IsReverseCharge,
-    IReadOnlyList<InvoiceItemResponse> Items
+    IReadOnlyList<InvoiceItemResponse> Items,
+    decimal AmountPaid,
+    decimal AmountOutstanding,
+    decimal FxDifferenceEur
 );
 
 public record InvoiceStatusResponse(
@@ -156,7 +161,9 @@ public record InvoiceStatusResponse(
     InvoiceStatus Status,
     DateOnly? PaidAt,
     string? CancelReason,
-    DateOnly? CancelledAt
+    DateOnly? CancelledAt,
+    decimal AmountPaid,
+    decimal AmountOutstanding
 );
 
 public record InvoiceStatsResponse(

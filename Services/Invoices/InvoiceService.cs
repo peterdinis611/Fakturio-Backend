@@ -6,6 +6,7 @@ using Fakturio.Api.Interfaces;
 using Fakturio.Api.Mapping;
 using Fakturio.Api.Models;
 using Fakturio.Api.Services.Common;
+using Fakturio.Api.Services.Company;
 using Fakturio.Api.Services.Search;
 using Microsoft.EntityFrameworkCore;
 
@@ -16,7 +17,9 @@ public class InvoiceService(
     IInvoiceNumberService numbers,
     ICacheInvalidator cache,
     IAuditLogService audit,
-    ITenantContext tenant) : IInvoiceService
+    ITenantContext tenant,
+    ICompanyAccess access,
+    IPaymentLedgerService payments) : IInvoiceService
 {
     public async Task<PagedResponse<InvoiceListItemResponse>> ListAsync(
         InvoiceListQuery query,
@@ -131,6 +134,9 @@ public class InvoiceService(
         if (ServiceGuards.EnsureHasItems(request.Items?.Count ?? 0) is { } itemsError)
             return Fail<InvoiceResponse>(itemsError);
 
+        if (await access.RequireAsync(CompanyPermission.WriteDocuments, ct) is { } denied)
+            return Fail<InvoiceResponse>(denied);
+
         var documentType = request.DocumentType ?? InvoiceDocumentType.Invoice;
         var flow = request.Flow ?? DocumentFlow.Issued;
         if (documentType == InvoiceDocumentType.CreditNote)
@@ -139,14 +145,13 @@ public class InvoiceService(
                 ErrorCodes.InvalidDocumentType);
 
         var companyId = await tenant.GetCompanyIdAsync(ct);
-        var userId = await tenant.GetUserIdAsync(ct);
         var customer = await db.Customers.FirstOrDefaultAsync(
             c => c.Id == request.CustomerId && c.CompanyId == companyId, ct);
         if (customer is null)
             return ServiceResult<InvoiceResponse>.BadRequest("Customer not found.", ErrorCodes.CustomerNotFound);
 
         var company = await db.CompanySettings.AsNoTracking()
-            .FirstOrDefaultAsync(c => c.UserId == userId, ct);
+            .FirstOrDefaultAsync(c => c.Id == companyId, ct);
         if (company is null || !CompanyMapper.BuildCompleteness(company).IsReadyToInvoice)
             return ServiceResult<InvoiceResponse>.BadRequest(
                 "Company is not ready for invoicing. Complete required company details first.",
@@ -158,6 +163,9 @@ public class InvoiceService(
 
         if (ServiceGuards.ValidateInvoiceDates(issueDate, dueDate, request.DeliveryDate) is { } dateError)
             return Fail<InvoiceResponse>(dateError);
+
+        if (await EnsurePeriodOpenAsync(issueDate, ct) is { } periodError)
+            return Fail<InvoiceResponse>(periodError);
 
         var isVatPayer = company?.IsVatPayer ?? true;
         var defaultVat = isVatPayer ? company?.DefaultVatRate ?? 23m : 0m;
@@ -275,6 +283,9 @@ public class InvoiceService(
         if (invoice is null)
             return ServiceResult<InvoiceResponse>.NotFound("Invoice not found.", ErrorCodes.InvoiceNotFound);
 
+        if (await access.RequireAsync(CompanyPermission.WriteDocuments, ct) is { } denied)
+            return Fail<InvoiceResponse>(denied);
+
         if (invoice.Status is not InvoiceStatus.Draft)
             return ServiceResult<InvoiceResponse>.Conflict(
                 "Only draft invoices can be fully updated.",
@@ -296,6 +307,11 @@ public class InvoiceService(
 
         if (ServiceGuards.ValidateInvoiceDates(request.IssueDate, request.DueDate, request.DeliveryDate) is { } dateError)
             return Fail<InvoiceResponse>(dateError);
+
+        if (await EnsurePeriodOpenAsync(invoice.IssueDate, ct) is { } locked)
+            return Fail<InvoiceResponse>(locked);
+        if (await EnsurePeriodOpenAsync(request.IssueDate, ct) is { } moved)
+            return Fail<InvoiceResponse>(moved);
         var customer = await db.Customers.FirstOrDefaultAsync(
             c => c.Id == request.CustomerId && c.CompanyId == companyId, ct);
         if (customer is null)
@@ -356,6 +372,9 @@ public class InvoiceService(
         if (invoice is null)
             return ServiceResult<InvoiceStatusResponse>.NotFound("Invoice not found.", ErrorCodes.InvoiceNotFound);
 
+        if (await access.RequireAsync(CompanyPermission.WriteDocuments, ct) is { } denied)
+            return Fail<InvoiceStatusResponse>(denied);
+
         if (invoice.Status == InvoiceStatus.Cancelled && request.Status != InvoiceStatus.Cancelled)
             return ServiceResult<InvoiceStatusResponse>.Conflict(
                 "Cancelled invoices cannot change status. Use dedicated cancel/pay endpoints for lifecycle changes.",
@@ -363,6 +382,10 @@ public class InvoiceService(
 
         if (request.Status == InvoiceStatus.Paid)
             return await MarkPaidAsync(id, new MarkInvoicePaidRequest(null), ct);
+
+        if (request.Status != InvoiceStatus.Cancelled
+            && await EnsurePeriodOpenAsync(invoice.IssueDate, ct) is { } period)
+            return Fail<InvoiceStatusResponse>(period);
 
         if (request.Status == InvoiceStatus.Cancelled)
             return ServiceResult<InvoiceStatusResponse>.BadRequest(
@@ -403,45 +426,17 @@ public class InvoiceService(
         MarkInvoicePaidRequest request,
         CancellationToken ct = default)
     {
-        var companyId = await tenant.GetCompanyIdAsync(ct);
-        var invoice = await db.Invoices.FirstOrDefaultAsync(i => i.Id == id && i.CompanyId == companyId, ct);
-        if (invoice is null)
-            return ServiceResult<InvoiceStatusResponse>.NotFound("Invoice not found.", ErrorCodes.InvoiceNotFound);
-
-        if (invoice.Status is InvoiceStatus.Cancelled)
-            return ServiceResult<InvoiceStatusResponse>.Conflict(
-                "Cancelled invoices cannot be marked as paid.",
-                ErrorCodes.Cancelled);
-
-        if (invoice.Status is InvoiceStatus.Draft)
-            return ServiceResult<InvoiceStatusResponse>.Conflict(
-                "Draft invoices must be issued before payment.",
-                ErrorCodes.Draft);
-
-        var paidAt = request.PaidAt ?? DateOnly.FromDateTime(DateTime.UtcNow);
-        if (paidAt < invoice.IssueDate)
-            return ServiceResult<InvoiceStatusResponse>.BadRequest(
-                "Paid date cannot be before issue date.",
-                ErrorCodes.InvalidPaidAt);
-
-        invoice.Status = InvoiceStatus.Paid;
-        invoice.PaidAt = paidAt;
-        invoice.CancelReason = null;
-        invoice.CancelledAt = null;
-        invoice.UpdatedAt = DateTime.UtcNow;
-
-        await SaveAndInvalidateAsync(ct);
-
-        await audit.WriteAsync(
-            AuditAction.Paid,
-            "Invoice",
-            invoice.Id,
-            invoice.Number,
-            $"{InvoiceMapper.DocumentTypeLabel(invoice.DocumentType)} {invoice.Number} označená ako zaplatená ({paidAt:yyyy-MM-dd}).",
-            new { paidAt = paidAt.ToString("yyyy-MM-dd") },
+        var recorded = await payments.RecordAsync(
+            id,
+            new RecordPaymentRequest(null, request.PaidAt, null, null, null, "manual"),
             ct);
+        if (!recorded.Success || recorded.Data is null)
+            return ServiceResult<InvoiceStatusResponse>.Fail(
+                recorded.Error ?? "Payment failed.",
+                recorded.StatusCode,
+                recorded.ErrorCode);
 
-        return ServiceResult<InvoiceStatusResponse>.Ok(InvoiceMapper.ToStatusResponse(invoice));
+        return ServiceResult<InvoiceStatusResponse>.Ok(recorded.Data.Invoice);
     }
 
     public async Task<ServiceResult<InvoiceStatusResponse>> CancelAsync(
@@ -453,6 +448,14 @@ public class InvoiceService(
         var invoice = await db.Invoices.FirstOrDefaultAsync(i => i.Id == id && i.CompanyId == companyId, ct);
         if (invoice is null)
             return ServiceResult<InvoiceStatusResponse>.NotFound("Invoice not found.", ErrorCodes.InvoiceNotFound);
+
+        if (await access.RequireAsync(CompanyPermission.WriteDocuments, ct) is { } denied)
+            return Fail<InvoiceStatusResponse>(denied);
+
+        if (invoice.AmountPaid > 0)
+            return ServiceResult<InvoiceStatusResponse>.Conflict(
+                "Invoices with recorded payments cannot be cancelled. Delete the payments or issue a credit note.",
+                ErrorCodes.Paid);
 
         if (invoice.Status is InvoiceStatus.Paid)
             return ServiceResult<InvoiceStatusResponse>.Conflict(
@@ -765,11 +768,13 @@ public class InvoiceService(
         decimal SumSigned(IEnumerable<Invoice> list) =>
             list.Sum(InvoiceMapper.SignedTotal);
 
-        var paidAmount = SumSigned(invoices.Where(i => i.Status == InvoiceStatus.Paid));
-        var outstanding = SumSigned(invoices
-            .Where(i => i.Status is InvoiceStatus.Issued or InvoiceStatus.Overdue));
-        var overdueAmount = SumSigned(invoices
-            .Where(i => InvoiceMapper.IsOverdue(i, today) || i.Status == InvoiceStatus.Overdue));
+        var paidAmount = invoices.Sum(InvoiceMapper.SignedSettled);
+        var outstanding = invoices
+            .Where(i => i.Status is InvoiceStatus.Issued or InvoiceStatus.Overdue)
+            .Sum(InvoiceMapper.SignedOpen);
+        var overdueAmount = invoices
+            .Where(i => InvoiceMapper.IsOverdue(i, today) || i.Status == InvoiceStatus.Overdue)
+            .Sum(InvoiceMapper.SignedOpen);
 
         return new InvoiceStatsResponse(
             from,

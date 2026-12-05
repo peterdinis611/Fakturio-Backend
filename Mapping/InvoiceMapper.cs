@@ -23,7 +23,9 @@ public static class InvoiceMapper
         DaysUntilDue(i, today),
         i.RelatedInvoiceId,
         i.RelatedInvoiceNumber,
-        i.CreatedAt
+        i.CreatedAt,
+        i.AmountPaid,
+        OpenAmount(i)
     );
 
     public static InvoiceResponse ToResponse(Invoice i, DateOnly? today = null)
@@ -101,7 +103,10 @@ public static class InvoiceMapper
                     item.Total,
                     item.SortOrder
                 ))
-                .ToList()
+                .ToList(),
+            i.AmountPaid,
+            OpenAmount(i),
+            i.FxDifferenceEur
         );
     }
 
@@ -130,8 +135,28 @@ public static class InvoiceMapper
         i.Status,
         i.PaidAt,
         i.CancelReason,
-        i.CancelledAt
+        i.CancelledAt,
+        i.AmountPaid,
+        OpenAmount(i)
     );
+
+    public static decimal OpenAmount(Invoice i)
+    {
+        var open = Math.Round(i.Total - i.AmountPaid, 2, MidpointRounding.AwayFromZero);
+        return open < 0 ? 0 : open;
+    }
+
+    public static decimal SignedOpen(Invoice i)
+    {
+        var open = OpenAmount(i);
+        return i.DocumentType == InvoiceDocumentType.CreditNote ? -open : open;
+    }
+
+    public static decimal SignedSettled(Invoice i)
+    {
+        var settled = i.AmountPaid;
+        return i.DocumentType == InvoiceDocumentType.CreditNote ? -Math.Abs(settled) : settled;
+    }
 
     public static bool IsOverdue(Invoice i, DateOnly today) =>
         i.DocumentType == InvoiceDocumentType.Invoice

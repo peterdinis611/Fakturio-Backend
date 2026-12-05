@@ -107,7 +107,8 @@ public record VatReportResponse(
     decimal TaxBaseTotal,
     decimal VatTotal,
     decimal GrossTotal,
-    IReadOnlyList<VatRateBreakdownItem> ByRate
+    IReadOnlyList<VatRateBreakdownItem> ByRate,
+    IReadOnlyList<ReverseChargeCountryTotal> ByReverseCharge
 );
 
 public record VatRateBreakdownItem(

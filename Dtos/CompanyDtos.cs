@@ -122,7 +122,8 @@ public record CompanySettingsResponse(
     string? Notes,
     DateTime CreatedAt,
     DateTime UpdatedAt,
-    CompanyCompletenessResponse Completeness
+    CompanyCompletenessResponse Completeness,
+    DateOnly? BooksLockedThrough
 );
 
 public record CompanySummaryResponse(

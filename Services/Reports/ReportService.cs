@@ -5,6 +5,7 @@ using Fakturio.Api.Interfaces;
 using Fakturio.Api.Services.Common;
 using Fakturio.Api.Mapping;
 using Fakturio.Api.Models;
+using Fakturio.Api.Services.Invoices;
 using Microsoft.EntityFrameworkCore;
 
 namespace Fakturio.Api.Services.Reports;
@@ -33,8 +34,8 @@ public class ReportService(AppDbContext db, ITenantContext tenant) : IReportServ
             .ToList();
 
         var issuedAmount = active.Sum(InvoiceMapper.SignedTotal);
-        var paidAmount = paid.Sum(InvoiceMapper.SignedTotal);
-        var outstandingAmount = outstanding.Sum(InvoiceMapper.SignedTotal);
+        var paidAmount = active.Sum(InvoiceMapper.SignedSettled);
+        var outstandingAmount = outstanding.Sum(InvoiceMapper.SignedOpen);
         var collectionRate = issuedAmount == 0
             ? 0m
             : Math.Round(paidAmount / issuedAmount * 100m, 2, MidpointRounding.AwayFromZero);
@@ -67,7 +68,7 @@ public class ReportService(AppDbContext db, ITenantContext tenant) : IReportServ
             issuedAmount,
             paidAmount,
             outstandingAmount,
-            overdue.Sum(InvoiceMapper.SignedTotal),
+            overdue.Sum(InvoiceMapper.SignedOpen),
             invoices.Where(i => i.Status == InvoiceStatus.Cancelled).Sum(InvoiceMapper.SignedTotal),
             active.Count == 0
                 ? 0
@@ -125,8 +126,8 @@ public class ReportService(AppDbContext db, ITenantContext tenant) : IReportServ
                 issued.Count,
                 issued.Sum(InvoiceMapper.SignedTotal),
                 paid.Count,
-                paid.Sum(InvoiceMapper.SignedTotal),
-                outstanding.Sum(InvoiceMapper.SignedTotal));
+                paid.Sum(InvoiceMapper.SignedSettled),
+                outstanding.Sum(InvoiceMapper.SignedOpen));
         }).ToList();
 
         return Ok(new MonthlyRevenueResponse(
@@ -254,8 +255,8 @@ public class ReportService(AppDbContext db, ITenantContext tenant) : IReportServ
                     paid.Count,
                     outstanding.Count,
                     amount,
-                    paid.Sum(InvoiceMapper.SignedTotal),
-                    outstanding.Sum(InvoiceMapper.SignedTotal),
+                    paid.Sum(InvoiceMapper.SignedSettled),
+                    outstanding.Sum(InvoiceMapper.SignedOpen),
                     paymentDays.Count == 0 ? null : Math.Round(paymentDays.Average(), 1),
                     totalRevenue == 0
                         ? 0
@@ -283,7 +284,10 @@ public class ReportService(AppDbContext db, ITenantContext tenant) : IReportServ
                 && i.Status is InvoiceStatus.Issued or InvoiceStatus.Paid or InvoiceStatus.Overdue)
             .ToList();
 
-        var lines = invoices
+        var domestic = invoices.Where(i => !InvoiceLegalTexts.IsReverseCharge(i)).ToList();
+        var reverseCharge = invoices.Where(InvoiceLegalTexts.IsReverseCharge).ToList();
+
+        var lines = domestic
             .SelectMany(i =>
             {
                 var sign = i.DocumentType == InvoiceDocumentType.CreditNote ? -1m : 1m;
@@ -310,6 +314,28 @@ public class ReportService(AppDbContext db, ITenantContext tenant) : IReportServ
                 g.Sum(x => x.Gross)))
             .ToList();
 
+        var companyId = await tenant.GetCompanyIdAsync(ct);
+        var referenceRate = await db.CompanySettings.AsNoTracking()
+            .Where(c => c.Id == companyId)
+            .Select(c => c.DefaultVatRate)
+            .FirstOrDefaultAsync(ct);
+        if (referenceRate <= 0)
+            referenceRate = 23m;
+
+        var byReverseCharge = reverseCharge
+            .GroupBy(i => (i.CustomerCountry ?? "SK").Trim().ToUpperInvariant())
+            .OrderBy(g => g.Key)
+            .Select(g => new ReverseChargeCountryTotal(
+                g.Key,
+                referenceRate,
+                g.Count(),
+                g.Sum(i =>
+                {
+                    var sign = i.DocumentType == InvoiceDocumentType.CreditNote ? -1m : 1m;
+                    return i.Subtotal * sign;
+                })))
+            .ToList();
+
         return Ok(new VatReportResponse(
             from,
             to,
@@ -317,7 +343,8 @@ public class ReportService(AppDbContext db, ITenantContext tenant) : IReportServ
             byRate.Sum(x => x.TaxBase),
             byRate.Sum(x => x.VatAmount),
             byRate.Sum(x => x.GrossAmount),
-            byRate));
+            byRate,
+            byReverseCharge));
     }
 
     private async Task<List<Invoice>> LoadInvoicesAsync(
