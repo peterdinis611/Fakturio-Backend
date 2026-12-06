@@ -961,6 +961,13 @@ namespace Fakturio.Api.Data.Migrations
                         .HasMaxLength(16000)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("BodyFormat")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("html");
+
                     b.Property<Guid>("CompanyId")
                         .HasColumnType("TEXT");
 

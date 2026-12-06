@@ -11,28 +11,47 @@ public static class NoteMapper
             note.Id,
             note.Title,
             note.Body,
+            note.BodyFormat,
             note.IsPinned,
             note.CreatedAt,
             note.UpdatedAt);
 
-    public static Note FromCreate(CreateNoteRequest request) =>
-        new()
+    public static Note FromCreate(CreateNoteRequest request)
+    {
+        var format = NoteBodyFormats.Normalize(request.BodyFormat);
+        return new()
         {
             Title = request.Title.Trim(),
-            Body = NoteHtmlSanitizer.Sanitize(request.Body),
+            Body = PersistBody(request.Body, format),
+            BodyFormat = format,
             IsPinned = request.IsPinned ?? false,
             CreatedAt = DateTime.UtcNow,
             UpdatedAt = DateTime.UtcNow
         };
+    }
 
     public static void ApplyUpdate(Note note, UpdateNoteRequest request)
     {
         if (request.Title is not null)
             note.Title = request.Title.Trim();
+
+        var format = request.BodyFormat is not null
+            ? NoteBodyFormats.Normalize(request.BodyFormat)
+            : note.BodyFormat;
+
+        if (request.BodyFormat is not null)
+            note.BodyFormat = format;
+
         if (request.Body is not null)
-            note.Body = NoteHtmlSanitizer.Sanitize(request.Body);
+            note.Body = PersistBody(request.Body, format);
+
         if (request.IsPinned.HasValue)
             note.IsPinned = request.IsPinned.Value;
         note.UpdatedAt = DateTime.UtcNow;
     }
+
+    private static string PersistBody(string? body, string format) =>
+        string.Equals(format, NoteBodyFormats.Markdown, StringComparison.Ordinal)
+            ? NoteMarkdownSanitizer.Sanitize(body)
+            : NoteHtmlSanitizer.Sanitize(body);
 }

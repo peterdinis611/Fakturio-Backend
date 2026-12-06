@@ -258,6 +258,10 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             entity.HasIndex(n => n.CompanyId);
             entity.Property(n => n.Title).HasMaxLength(200).IsRequired();
             entity.Property(n => n.Body).HasMaxLength(16000);
+            entity.Property(n => n.BodyFormat)
+                .HasMaxLength(16)
+                .HasDefaultValue(NoteBodyFormats.Html)
+                .IsRequired();
             entity.HasIndex(n => n.IsPinned);
             entity.HasIndex(n => n.UpdatedAt);
         });
