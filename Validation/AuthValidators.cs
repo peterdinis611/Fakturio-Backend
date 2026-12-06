@@ -58,7 +58,7 @@ public class UpdateUserRequestValidator : AbstractValidator<UpdateUserRequest>
             .MaximumLength(500)
             .Must(BeValidUrl)
             .When(x => !string.IsNullOrWhiteSpace(x.ImageUrl))
-            .WithMessage("ImageUrl must be a valid http(s) URL.");
+            .WithMessage("ImageUrl musí byť platná http(s) URL.");
 
         RuleFor(x => x)
             .Must(HasAtLeastOneField)

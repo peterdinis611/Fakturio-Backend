@@ -9,14 +9,14 @@ public sealed class CreateServiceCatalogItemRequestValidator
     public CreateServiceCatalogItemRequestValidator()
     {
         RuleFor(x => x.Description)
-            .NotEmpty().WithMessage("Description is required.")
+            .NotEmpty().WithMessage("Popis je povinný.")
             .MaximumLength(500);
 
         RuleFor(x => x.Unit).MaximumLength(20);
         RuleFor(x => x.UnitPrice).GreaterThanOrEqualTo(0);
         RuleFor(x => x.VatRate)
             .Must(rate => rate is null || SlovakValidators.BeAllowedVatRate(rate.Value))
-            .WithMessage("VAT rate must be an allowed Slovak rate.");
+            .WithMessage("Sadzba DPH musí byť jedna z povolených SK sadzieb.");
     }
 }
 
@@ -35,6 +35,6 @@ public sealed class UpdateServiceCatalogItemRequestValidator
             .When(x => x.UnitPrice.HasValue);
         RuleFor(x => x.VatRate)
             .Must(rate => rate is null || SlovakValidators.BeAllowedVatRate(rate.Value))
-            .WithMessage("VAT rate must be an allowed Slovak rate.");
+            .WithMessage("Sadzba DPH musí byť jedna z povolených SK sadzieb.");
     }
 }

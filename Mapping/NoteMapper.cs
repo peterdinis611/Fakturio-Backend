@@ -35,15 +35,23 @@ public static class NoteMapper
         if (request.Title is not null)
             note.Title = request.Title.Trim();
 
+        var previousFormat = note.BodyFormat;
         var format = request.BodyFormat is not null
             ? NoteBodyFormats.Normalize(request.BodyFormat)
-            : note.BodyFormat;
+            : previousFormat;
 
         if (request.BodyFormat is not null)
             note.BodyFormat = format;
 
         if (request.Body is not null)
+        {
             note.Body = PersistBody(request.Body, format);
+        }
+        else if (!string.Equals(previousFormat, format, StringComparison.Ordinal))
+        {
+            // Format flipped without a new body — re-sanitize stored content for the target format.
+            note.Body = PersistBody(note.Body, format);
+        }
 
         if (request.IsPinned.HasValue)
             note.IsPinned = request.IsPinned.Value;

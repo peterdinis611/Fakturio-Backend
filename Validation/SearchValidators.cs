@@ -9,7 +9,7 @@ public class SearchRequestValidator : AbstractValidator<SearchRequest>
     public SearchRequestValidator()
     {
         RuleFor(x => x.Query)
-            .NotEmpty().WithMessage("Search query is required.")
+            .NotEmpty().WithMessage("Vyhľadávací výraz je povinný.")
             .MinimumLength(ServiceGuards.DefaultMinSearchLength)
             .MaximumLength(ServiceGuards.DefaultMaxSearchLength);
 
@@ -18,7 +18,7 @@ public class SearchRequestValidator : AbstractValidator<SearchRequest>
 
         RuleFor(x => x.Types)
             .Must(t => t is null || t != SearchEntityType.None)
-            .WithMessage("At least one search type is required.");
+            .WithMessage("Vyber aspoň jeden typ vyhľadávania.");
 
         RuleFor(x => x.InvoiceStatus)
             .IsInEnum()

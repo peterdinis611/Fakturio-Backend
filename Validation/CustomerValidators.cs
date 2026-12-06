@@ -8,20 +8,20 @@ public class CreateCustomerRequestValidator : AbstractValidator<CreateCustomerRe
     public CreateCustomerRequestValidator()
     {
         RuleFor(x => x.Name)
-            .NotEmpty().WithMessage("Name is required.")
+            .NotEmpty().WithMessage("Názov je povinný.")
             .MaximumLength(200);
 
         RuleFor(x => x.Ico)
             .Must(SlovakValidators.BeValidIco)
-            .WithMessage("IČO must be 8 digits with a valid checksum.");
+            .WithMessage("IČO musí mať 8 číslic s platným kontrolným súčtom.");
 
         RuleFor(x => x.Dic)
             .Must(SlovakValidators.BeValidDic)
-            .WithMessage("DIČ must be exactly 10 digits.");
+            .WithMessage("DIČ musí mať presne 10 číslic.");
 
         RuleFor(x => x.IcDph)
             .Must(SlovakValidators.BeValidIcDph)
-            .WithMessage("IČ DPH must match format SK + 10 digits.");
+            .WithMessage("IČ DPH musí mať formát SK + 10 číslic.");
 
         RuleFor(x => x.Email)
             .EmailAddress()
@@ -34,11 +34,11 @@ public class CreateCustomerRequestValidator : AbstractValidator<CreateCustomerRe
 
         RuleFor(x => x.PostalCode)
             .Must(SlovakValidators.BeValidPostalCode)
-            .WithMessage("Postal code must look like 811 01.");
+            .WithMessage("PSČ musí vyzerať ako 811 01.");
 
         RuleFor(x => x.Country)
             .Must(SlovakValidators.BeValidCountryCode)
-            .WithMessage("Country must be a 2-letter ISO code.");
+            .WithMessage("Krajina musí byť 2-písmenový ISO kód.");
     }
 }
 
@@ -47,20 +47,20 @@ public class UpdateCustomerRequestValidator : AbstractValidator<UpdateCustomerRe
     public UpdateCustomerRequestValidator()
     {
         RuleFor(x => x.Name)
-            .NotEmpty().WithMessage("Name is required.")
+            .NotEmpty().WithMessage("Názov je povinný.")
             .MaximumLength(200);
 
         RuleFor(x => x.Ico)
             .Must(SlovakValidators.BeValidIco)
-            .WithMessage("IČO must be 8 digits with a valid checksum.");
+            .WithMessage("IČO musí mať 8 číslic s platným kontrolným súčtom.");
 
         RuleFor(x => x.Dic)
             .Must(SlovakValidators.BeValidDic)
-            .WithMessage("DIČ must be exactly 10 digits.");
+            .WithMessage("DIČ musí mať presne 10 číslic.");
 
         RuleFor(x => x.IcDph)
             .Must(SlovakValidators.BeValidIcDph)
-            .WithMessage("IČ DPH must match format SK + 10 digits.");
+            .WithMessage("IČ DPH musí mať formát SK + 10 číslic.");
 
         RuleFor(x => x.Email)
             .EmailAddress()
@@ -73,10 +73,10 @@ public class UpdateCustomerRequestValidator : AbstractValidator<UpdateCustomerRe
 
         RuleFor(x => x.PostalCode)
             .Must(SlovakValidators.BeValidPostalCode)
-            .WithMessage("Postal code must look like 811 01.");
+            .WithMessage("PSČ musí vyzerať ako 811 01.");
 
         RuleFor(x => x.Country)
             .Must(SlovakValidators.BeValidCountryCode)
-            .WithMessage("Country must be a 2-letter ISO code.");
+            .WithMessage("Krajina musí byť 2-písmenový ISO kód.");
     }
 }

@@ -11,22 +11,22 @@ public class CreateInvoiceItemRequestValidator : AbstractValidator<CreateInvoice
     public CreateInvoiceItemRequestValidator()
     {
         RuleFor(x => x.Description)
-            .NotEmpty().WithMessage("Item description is required.")
+            .NotEmpty().WithMessage("Popis položky je povinný.")
             .MaximumLength(500);
 
         RuleFor(x => x.Unit).MaximumLength(20);
 
         RuleFor(x => x.Quantity)
-            .GreaterThan(0).WithMessage("Quantity must be greater than zero.")
+            .GreaterThan(0).WithMessage("Množstvo musí byť väčšie ako nula.")
             .LessThanOrEqualTo(1_000_000);
 
         RuleFor(x => x.UnitPrice)
-            .GreaterThanOrEqualTo(0).WithMessage("Unit price cannot be negative.")
+            .GreaterThanOrEqualTo(0).WithMessage("Jednotková cena nemôže byť záporná.")
             .LessThanOrEqualTo(10_000_000);
 
         RuleFor(x => x.VatRate)
             .Must(rate => rate is null || SlovakValidators.BeAllowedVatRate(rate.Value))
-            .WithMessage("VAT rate must be one of: 0, 5, 19, 23.");
+            .WithMessage("Sadzba DPH musí byť 0, 5, 19 alebo 23.");
     }
 }
 
@@ -35,14 +35,14 @@ public class CreateInvoiceRequestValidator : AbstractValidator<CreateInvoiceRequ
     public CreateInvoiceRequestValidator()
     {
         RuleFor(x => x.CustomerId)
-            .NotEmpty().WithMessage("CustomerId is required.");
+            .NotEmpty().WithMessage("Zákazník je povinný.");
 
         RuleFor(x => x.Items)
-            .NotNull().WithMessage("Items are required.")
+            .NotNull().WithMessage("Položky sú povinné.")
             .Must(items => items is { Count: > 0 })
-            .WithMessage("At least one invoice item is required.")
+            .WithMessage("Pridaj aspoň jednu položku faktúry.")
             .Must(items => items is null || items.Count <= 200)
-            .WithMessage("Maximum 200 items per invoice.");
+            .WithMessage("Maximálne 200 položiek na faktúru.");
 
         RuleForEach(x => x.Items)
             .SetValidator(new CreateInvoiceItemRequestValidator());
@@ -50,47 +50,47 @@ public class CreateInvoiceRequestValidator : AbstractValidator<CreateInvoiceRequ
         RuleFor(x => x.DueDate)
             .GreaterThanOrEqualTo(x => x.IssueDate ?? DateOnly.FromDateTime(DateTime.UtcNow))
             .When(x => x.DueDate.HasValue)
-            .WithMessage("Due date cannot be before issue date.");
+            .WithMessage("Splatnosť nemôže byť pred dátumom vystavenia.");
 
         RuleFor(x => x.DeliveryDate)
             .LessThanOrEqualTo(x => x.IssueDate ?? DateOnly.FromDateTime(DateTime.UtcNow))
             .When(x => x.DeliveryDate.HasValue)
-            .WithMessage("Delivery date cannot be after issue date.");
+            .WithMessage("Dátum dodania nemôže byť po dátume vystavenia.");
 
         RuleFor(x => x.Currency)
             .Must(SlovakValidators.BeValidCurrency)
-            .WithMessage("Currency must be a 3-letter ISO code.");
+            .WithMessage("Mena musí byť 3-písmenový ISO kód.");
 
         RuleFor(x => x.VariableSymbol)
             .Must(SlovakValidators.BeValidVariableSymbol)
-            .WithMessage("Variable symbol must be 1–10 digits.");
+            .WithMessage("Variabilný symbol musí mať 1–10 číslic.");
 
         RuleFor(x => x.ConstantSymbol)
             .Matches(@"^\d{1,4}$")
             .When(x => !string.IsNullOrWhiteSpace(x.ConstantSymbol))
-            .WithMessage("Constant symbol must be 1–4 digits.");
+            .WithMessage("Konštantný symbol musí mať 1–4 číslice.");
 
         RuleFor(x => x.SpecificSymbol)
             .Must(SlovakValidators.BeValidVariableSymbol)
-            .WithMessage("Specific symbol must be 1–10 digits.");
+            .WithMessage("Špecifický symbol musí mať 1–10 číslic.");
 
         RuleFor(x => x.PaymentMethod)
             .Must(m => m is null || AllowedPaymentMethods.Contains(m))
-            .WithMessage("Payment method must be bank_transfer, cash, card, or other.");
+            .WithMessage("Spôsob platby musí byť bank_transfer, cash, card alebo other.");
 
         RuleFor(x => x.BankIban)
             .Must(SlovakValidators.BeValidIban)
-            .WithMessage("IBAN is invalid.");
+            .WithMessage("IBAN je neplatný.");
 
         RuleFor(x => x.BankBic)
             .Must(SlovakValidators.BeValidBic)
-            .WithMessage("BIC/SWIFT is invalid.");
+            .WithMessage("BIC/SWIFT je neplatný.");
 
         RuleFor(x => x.Notes).MaximumLength(2000);
 
         RuleFor(x => x.Status)
             .Must(s => s is null or InvoiceStatus.Draft or InvoiceStatus.Issued)
-            .WithMessage("New invoices can only be Draft or Issued.");
+            .WithMessage("Nové faktúry môžu byť len Draft alebo Issued.");
 
         RuleFor(x => x.DocumentType)
             .Must(t => t is null
@@ -100,7 +100,7 @@ public class CreateInvoiceRequestValidator : AbstractValidator<CreateInvoiceRequ
                 or InvoiceDocumentType.DeliveryNote
                 or InvoiceDocumentType.SalesOrder)
             .WithMessage(
-                "New documents: Invoice, Proforma, Quote, DeliveryNote, SalesOrder. Use credit-note endpoint for dobropis.");
+                "Nové doklady: Invoice, Proforma, Quote, DeliveryNote, SalesOrder. Dobropis cez credit-note endpoint.");
     }
 
     private static readonly HashSet<string> AllowedPaymentMethods =
@@ -116,29 +116,29 @@ public class UpdateInvoiceRequestValidator : AbstractValidator<UpdateInvoiceRequ
         RuleFor(x => x.Items)
             .NotNull()
             .Must(items => items is { Count: > 0 })
-            .WithMessage("At least one invoice item is required.")
+            .WithMessage("Pridaj aspoň jednu položku faktúry.")
             .Must(items => items is null || items.Count <= 200)
-            .WithMessage("Maximum 200 items per invoice.");
+            .WithMessage("Maximálne 200 položiek na faktúru.");
 
         RuleForEach(x => x.Items)
             .SetValidator(new CreateInvoiceItemRequestValidator());
 
         RuleFor(x => x.DueDate)
             .GreaterThanOrEqualTo(x => x.IssueDate)
-            .WithMessage("Due date cannot be before issue date.");
+            .WithMessage("Splatnosť nemôže byť pred dátumom vystavenia.");
 
         RuleFor(x => x.DeliveryDate)
             .LessThanOrEqualTo(x => x.IssueDate)
             .When(x => x.DeliveryDate.HasValue)
-            .WithMessage("Delivery date cannot be after issue date.");
+            .WithMessage("Dátum dodania nemôže byť po dátume vystavenia.");
 
         RuleFor(x => x.Currency)
             .Must(SlovakValidators.BeValidCurrency)
-            .WithMessage("Currency must be a 3-letter ISO code.");
+            .WithMessage("Mena musí byť 3-písmenový ISO kód.");
 
         RuleFor(x => x.VariableSymbol)
             .Must(SlovakValidators.BeValidVariableSymbol)
-            .WithMessage("Variable symbol must be 1–10 digits.");
+            .WithMessage("Variabilný symbol musí mať 1–10 číslic.");
 
         RuleFor(x => x.ConstantSymbol)
             .Matches(@"^\d{1,4}$")
@@ -149,7 +149,7 @@ public class UpdateInvoiceRequestValidator : AbstractValidator<UpdateInvoiceRequ
 
         RuleFor(x => x.PaymentMethod)
             .Must(m => m is null || AllowedPaymentMethods.Contains(m))
-            .WithMessage("Payment method must be bank_transfer, cash, card, or other.");
+            .WithMessage("Spôsob platby musí byť bank_transfer, cash, card alebo other.");
 
         RuleFor(x => x.BankIban).Must(SlovakValidators.BeValidIban);
         RuleFor(x => x.BankBic).Must(SlovakValidators.BeValidBic);
@@ -166,7 +166,7 @@ public class UpdateInvoiceStatusRequestValidator : AbstractValidator<UpdateInvoi
     {
         RuleFor(x => x.Status)
             .IsInEnum()
-            .WithMessage("Invalid invoice status.");
+            .WithMessage("Neplatný stav faktúry.");
     }
 }
 
@@ -177,7 +177,7 @@ public class MarkInvoicePaidRequestValidator : AbstractValidator<MarkInvoicePaid
         RuleFor(x => x.PaidAt)
             .LessThanOrEqualTo(DateOnly.FromDateTime(DateTime.UtcNow.AddDays(1)))
             .When(x => x.PaidAt.HasValue)
-            .WithMessage("Paid date cannot be too far in the future.");
+            .WithMessage("Dátum úhrady nemôže byť príliš v budúcnosti.");
     }
 }
 
@@ -186,8 +186,8 @@ public class CancelInvoiceRequestValidator : AbstractValidator<CancelInvoiceRequ
     public CancelInvoiceRequestValidator()
     {
         RuleFor(x => x.Reason)
-            .NotEmpty().WithMessage("Cancel reason is required.")
-            .MinimumLength(3).WithMessage("Cancel reason must be at least 3 characters.")
+            .NotEmpty().WithMessage("Dôvod zrušenia je povinný.")
+            .MinimumLength(3).WithMessage("Dôvod zrušenia musí mať aspoň 3 znaky.")
             .MaximumLength(500);
     }
 }
@@ -200,7 +200,7 @@ public class CreateCreditNoteRequestValidator : AbstractValidator<CreateCreditNo
         RuleFor(x => x.DueDate)
             .GreaterThanOrEqualTo(x => x.IssueDate ?? DateOnly.FromDateTime(DateTime.UtcNow))
             .When(x => x.DueDate.HasValue && x.IssueDate.HasValue)
-            .WithMessage("Due date cannot be before issue date.");
+            .WithMessage("Splatnosť nemôže byť pred dátumom vystavenia.");
 
         RuleForEach(x => x.Items)
             .SetValidator(new CreateInvoiceItemRequestValidator())
@@ -236,7 +236,7 @@ public class FinalizeProformaRequestValidator : AbstractValidator<FinalizeProfor
         RuleFor(x => x.DueDate)
             .GreaterThanOrEqualTo(x => x.IssueDate ?? DateOnly.FromDateTime(DateTime.UtcNow))
             .When(x => x.DueDate.HasValue)
-            .WithMessage("Due date cannot be before issue date.");
+            .WithMessage("Splatnosť nemôže byť pred dátumom vystavenia.");
     }
 }
 
@@ -247,7 +247,7 @@ public class RecordPaymentRequestValidator : AbstractValidator<RecordPaymentRequ
         RuleFor(x => x.Amount)
             .GreaterThan(0)
             .When(x => x.Amount.HasValue)
-            .WithMessage("Payment amount must be greater than zero.");
+            .WithMessage("Suma platby musí byť väčšia ako nula.");
 
         RuleFor(x => x.Note).MaximumLength(500);
         RuleFor(x => x.Counterparty).MaximumLength(200);
@@ -275,7 +275,7 @@ public class ConvertDocumentRequestValidator : AbstractValidator<ConvertDocument
             .Must(t => t is InvoiceDocumentType.Invoice
                 or InvoiceDocumentType.DeliveryNote
                 or InvoiceDocumentType.SalesOrder)
-            .WithMessage("Target must be a sales order, delivery note, or invoice.");
+            .WithMessage("Cieľ musí byť objednávka, dodací list alebo faktúra.");
         RuleFor(x => x.Notes).MaximumLength(2000);
     }
 }
@@ -286,6 +286,6 @@ public class SetPeriodLockRequestValidator : AbstractValidator<SetPeriodLockRequ
     {
         RuleFor(x => x.Through)
             .Must(AccountingPeriod.IsMonthEnd)
-            .WithMessage("Lock date must be the last day of a month.");
+            .WithMessage("Dátum uzávierky musí byť posledný deň mesiaca.");
     }
 }

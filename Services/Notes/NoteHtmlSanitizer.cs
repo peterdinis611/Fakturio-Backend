@@ -38,6 +38,11 @@ public static class NoteHtmlSanitizer
         })
             sanitizer.AllowedAttributes.Add(attr);
 
+        // TipTap color / highlight / font-size / align — nothing else (no expression(), url(), …).
+        sanitizer.AllowedCssProperties.Clear();
+        foreach (var css in new[] { "color", "background-color", "font-size", "text-align" })
+            sanitizer.AllowedCssProperties.Add(css);
+
         sanitizer.AllowedSchemes.Clear();
         sanitizer.AllowedSchemes.Add("http");
         sanitizer.AllowedSchemes.Add("https");

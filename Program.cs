@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json.Serialization;
+using Fakturio.Api.Common;
 using Fakturio.Api.Configuration;
 using Fakturio.Api.Data;
 using Fakturio.Api.Extensions;
@@ -66,18 +67,10 @@ try
     .ConfigureApiBehaviorOptions(options =>
     {
         options.InvalidModelStateResponseFactory = context =>
-        {
-            var problem = new ValidationProblemDetails(context.ModelState)
-            {
-                Title = "Validation failed",
-                Status = StatusCodes.Status400BadRequest,
-                Type = $"https://httpstatuses.com/{StatusCodes.Status400BadRequest}",
-                Instance = context.HttpContext.Request.Path,
-                Detail = "One or more validation errors occurred."
-            };
-            problem.Extensions["code"] = "validation_failed";
-            return new BadRequestObjectResult(problem);
-        };
+            new BadRequestObjectResult(
+                ApiProblemDetails.FromModelState(
+                    context.ModelState,
+                    context.HttpContext.Request.Path));
     })
     .AddJsonOptions(options =>
     {

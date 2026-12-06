@@ -17,29 +17,29 @@ public class UpdateCompanySettingsRequestValidator : AbstractValidator<UpdateCom
     public UpdateCompanySettingsRequestValidator()
     {
         RuleFor(x => x.Name)
-            .NotEmpty().WithMessage("Company name is required.")
+            .NotEmpty().WithMessage("Názov firmy je povinný.")
             .MaximumLength(200);
 
         RuleFor(x => x.LegalForm)
             .Must(f => f is null || AllowedLegalForms.Contains(f))
-            .WithMessage("Legal form must be one of: s.r.o., a.s., k.s., v.o.s., živnosť, SZČO, družstvo, iné.");
+            .WithMessage("Právna forma musí byť jedna z: s.r.o., a.s., k.s., v.o.s., živnosť, SZČO, družstvo, iné.");
 
         RuleFor(x => x.Ico)
             .Must(SlovakValidators.BeValidIco)
-            .WithMessage("IČO must be 8 digits with a valid checksum.");
+            .WithMessage("IČO musí mať 8 číslic s platným kontrolným súčtom.");
 
         RuleFor(x => x.Dic)
             .Must(SlovakValidators.BeValidDic)
-            .WithMessage("DIČ must be exactly 10 digits.");
+            .WithMessage("DIČ musí mať presne 10 číslic.");
 
         RuleFor(x => x.IcDph)
             .Must(SlovakValidators.BeValidIcDph)
-            .WithMessage("IČ DPH must match format SK + 10 digits.");
+            .WithMessage("IČ DPH musí mať formát SK + 10 číslic.");
 
         RuleFor(x => x.IcDph)
             .NotEmpty()
             .When(x => x.IsVatPayer == true)
-            .WithMessage("IČ DPH is required when the company is a VAT payer.");
+            .WithMessage("IČ DPH je povinné pri platcovi DPH.");
 
         RuleFor(x => x.CommercialRegister).MaximumLength(500);
 
@@ -58,7 +58,7 @@ public class UpdateCompanySettingsRequestValidator : AbstractValidator<UpdateCom
             .MaximumLength(300)
             .Must(BeValidAbsoluteUrl)
             .When(x => !string.IsNullOrWhiteSpace(x.Website))
-            .WithMessage("Website must be a valid http(s) URL.");
+            .WithMessage("Web musí byť platná http(s) URL.");
 
         RuleFor(x => x.ContactPerson).MaximumLength(200);
         RuleFor(x => x.Street).MaximumLength(200);
@@ -66,19 +66,19 @@ public class UpdateCompanySettingsRequestValidator : AbstractValidator<UpdateCom
 
         RuleFor(x => x.PostalCode)
             .Must(SlovakValidators.BeValidPostalCode)
-            .WithMessage("Postal code must look like 811 01.");
+            .WithMessage("PSČ musí vyzerať ako 811 01.");
 
         RuleFor(x => x.Country)
             .Must(SlovakValidators.BeValidCountryCode)
-            .WithMessage("Country must be a 2-letter ISO code.");
+            .WithMessage("Krajina musí byť 2-písmenový ISO kód.");
 
         RuleFor(x => x.BankIban)
             .Must(SlovakValidators.BeValidIban)
-            .WithMessage("IBAN is invalid.");
+            .WithMessage("IBAN je neplatný.");
 
         RuleFor(x => x.BankBic)
             .Must(SlovakValidators.BeValidBic)
-            .WithMessage("BIC/SWIFT is invalid.");
+            .WithMessage("BIC/SWIFT je neplatný.");
 
         RuleFor(x => x.BankName).MaximumLength(100);
 
@@ -88,7 +88,7 @@ public class UpdateCompanySettingsRequestValidator : AbstractValidator<UpdateCom
 
         RuleFor(x => x.DefaultVatRate)
             .Must(rate => rate is null || SlovakValidators.BeAllowedVatRate(rate.Value))
-            .WithMessage("Default VAT rate must be one of: 0, 5, 19, 23.");
+            .WithMessage("Predvolená sadzba DPH musí byť 0, 5, 19 alebo 23.");
 
         RuleFor(x => x.DefaultCurrency)
             .Must(SlovakValidators.BeValidCurrency);
@@ -110,7 +110,7 @@ public class UpdateCompanySettingsRequestValidator : AbstractValidator<UpdateCom
 
         RuleFor(x => x.DefaultPaymentMethod)
             .Must(m => m is null || AllowedPaymentMethods.Contains(m))
-            .WithMessage("Payment method must be bank_transfer, cash, card, or other.");
+            .WithMessage("Spôsob platby musí byť bank_transfer, cash, card alebo other.");
 
         RuleFor(x => x.DefaultConstantSymbol)
             .Matches(@"^\d{1,4}$")
@@ -121,13 +121,13 @@ public class UpdateCompanySettingsRequestValidator : AbstractValidator<UpdateCom
         RuleFor(x => x.Notes).MaximumLength(2000);
         RuleFor(x => x.InvoicePdfTemplate)
             .Must(t => t is null || InvoicePdfTemplates.All.Contains(t.Trim().ToLowerInvariant()))
-            .WithMessage("Invoice PDF template must be classic, modern, or compact.");
+            .WithMessage("Šablóna PDF musí byť classic, modern alebo compact.");
 
         RuleFor(x => x.LogoUrl)
             .MaximumLength(500)
             .Must(BeValidLogoUrl)
             .When(x => !string.IsNullOrWhiteSpace(x.LogoUrl))
-            .WithMessage("LogoUrl must be a valid http(s) URL or /uploads path.");
+            .WithMessage("LogoUrl musí byť platná http(s) URL alebo cesta /uploads.");
     }
 
     private static bool BeValidAbsoluteUrl(string? url) =>
@@ -182,11 +182,11 @@ public class UpdateCompanyDefaultsRequestValidator : AbstractValidator<UpdateCom
         RuleFor(x => x.InvoiceFooter).MaximumLength(2000);
         RuleFor(x => x.InvoicePdfTemplate)
             .Must(t => t is null || InvoicePdfTemplates.All.Contains(t.Trim().ToLowerInvariant()))
-            .WithMessage("Invoice PDF template must be classic, modern, or compact.");
+            .WithMessage("Šablóna PDF musí byť classic, modern alebo compact.");
 
         RuleFor(x => x)
             .Must(HasAtLeastOneField)
-            .WithMessage("At least one default field must be provided.");
+            .WithMessage("Aspoň jedno predvolené pole musí byť vyplnené.");
     }
 
     private static bool HasAtLeastOneField(UpdateCompanyDefaultsRequest x) =>
@@ -212,17 +212,17 @@ public class UpdateCompanyBankRequestValidator : AbstractValidator<UpdateCompany
     {
         RuleFor(x => x.BankIban)
             .Must(SlovakValidators.BeValidIban)
-            .WithMessage("IBAN is invalid.");
+            .WithMessage("IBAN je neplatný.");
 
         RuleFor(x => x.BankBic)
             .Must(SlovakValidators.BeValidBic)
-            .WithMessage("BIC/SWIFT is invalid.");
+            .WithMessage("BIC/SWIFT je neplatný.");
 
         RuleFor(x => x.BankName).MaximumLength(100);
 
         RuleFor(x => x.DefaultPaymentMethod)
             .Must(m => m is null || AllowedPaymentMethods.Contains(m))
-            .WithMessage("Payment method must be bank_transfer, cash, card, or other.");
+            .WithMessage("Spôsob platby musí byť bank_transfer, cash, card alebo other.");
 
         RuleFor(x => x.DefaultConstantSymbol)
             .Matches(@"^\d{1,4}$")
@@ -232,7 +232,7 @@ public class UpdateCompanyBankRequestValidator : AbstractValidator<UpdateCompany
 
         RuleFor(x => x)
             .Must(HasAtLeastOneField)
-            .WithMessage("At least one bank field must be provided.");
+            .WithMessage("Aspoň jedno bankové pole musí byť vyplnené.");
     }
 
     private static bool HasAtLeastOneField(UpdateCompanyBankRequest x) =>
@@ -252,20 +252,20 @@ public class UpdateCompanyBrandingRequestValidator : AbstractValidator<UpdateCom
             .MaximumLength(500)
             .Must(BeValidLogoUrl)
             .When(x => !string.IsNullOrWhiteSpace(x.LogoUrl))
-            .WithMessage("LogoUrl must be a valid http(s) URL or /uploads path.");
+            .WithMessage("LogoUrl musí byť platná http(s) URL alebo cesta /uploads.");
 
         RuleFor(x => x.Website)
             .MaximumLength(300)
             .Must(BeValidAbsoluteUrl)
             .When(x => !string.IsNullOrWhiteSpace(x.Website))
-            .WithMessage("Website must be a valid http(s) URL.");
+            .WithMessage("Web musí byť platná http(s) URL.");
 
         RuleFor(x => x.Notes).MaximumLength(2000);
         RuleFor(x => x.InvoiceFooter).MaximumLength(2000);
 
         RuleFor(x => x)
             .Must(HasAtLeastOneField)
-            .WithMessage("At least one branding field must be provided.");
+            .WithMessage("Aspoň jedno branding pole musí byť vyplnené.");
     }
 
     private static bool HasAtLeastOneField(UpdateCompanyBrandingRequest x) =>
@@ -304,15 +304,15 @@ public class UpdateCompanyContactRequestValidator : AbstractValidator<UpdateComp
 
         RuleFor(x => x.PostalCode)
             .Must(SlovakValidators.BeValidPostalCode)
-            .WithMessage("Postal code must look like 811 01.");
+            .WithMessage("PSČ musí vyzerať ako 811 01.");
 
         RuleFor(x => x.Country)
             .Must(SlovakValidators.BeValidCountryCode)
-            .WithMessage("Country must be a 2-letter ISO code.");
+            .WithMessage("Krajina musí byť 2-písmenový ISO kód.");
 
         RuleFor(x => x)
             .Must(HasAtLeastOneField)
-            .WithMessage("At least one contact field must be provided.");
+            .WithMessage("Aspoň jedno kontaktné pole musí byť vyplnené.");
     }
 
     private static bool HasAtLeastOneField(UpdateCompanyContactRequest x) =>

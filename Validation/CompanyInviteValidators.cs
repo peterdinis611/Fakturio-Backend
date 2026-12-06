@@ -16,7 +16,7 @@ public sealed class CreateCompanyInviteRequestValidator : AbstractValidator<Crea
                 string.IsNullOrWhiteSpace(role)
                 || role == CompanyRoles.Admin
                 || role == CompanyRoles.Member)
-            .WithMessage("Role must be Admin or Member.");
+            .WithMessage("Rola musí byť Admin alebo Member.");
     }
 }
 

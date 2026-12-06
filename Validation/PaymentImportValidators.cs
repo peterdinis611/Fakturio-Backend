@@ -9,7 +9,7 @@ public sealed class PaymentImportPreviewRequestValidator
     public PaymentImportPreviewRequestValidator()
     {
         RuleFor(x => x.CsvText)
-            .NotEmpty().WithMessage("CSV text is required.")
+            .NotEmpty().WithMessage("CSV text je povinný.")
             .MaximumLength(2_000_000);
     }
 }
@@ -20,16 +20,16 @@ public sealed class PaymentImportConfirmRequestValidator
     public PaymentImportConfirmRequestValidator()
     {
         RuleFor(x => x.Rows)
-            .NotEmpty().WithMessage("At least one row is required.")
+            .NotEmpty().WithMessage("Aspoň jeden riadok je povinný.")
             .Must(rows => rows.Count <= 500)
-            .WithMessage("At most 500 rows can be confirmed at once.");
+            .WithMessage("Naraz možno potvrdiť najviac 500 riadkov.");
 
         RuleForEach(x => x.Rows).ChildRules(row =>
         {
             row.RuleFor(r => r.InvoiceId).NotEmpty();
             row.RuleFor(r => r.VariableSymbol)
                 .NotEmpty()
-                .WithMessage("Variable symbol is required to confirm a match.");
+                .WithMessage("Na potvrdenie zhody je potrebný variabilný symbol.");
         });
     }
 }
