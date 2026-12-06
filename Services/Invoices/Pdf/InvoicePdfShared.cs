@@ -37,6 +37,7 @@ internal static class InvoicePdfShared
         InvoiceDocumentType.Quote => "Cenová ponuka",
         InvoiceDocumentType.DeliveryNote => "Dodací list",
         InvoiceDocumentType.SalesOrder => "Objednávka",
+        InvoiceDocumentType.AdvanceTaxDocument => "Daňový doklad k zálohovej platbe",
         _ => "Faktúra"
     };
 

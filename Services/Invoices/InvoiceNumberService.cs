@@ -77,6 +77,7 @@ public class InvoiceNumberService(AppDbContext db) : IInvoiceNumberService
             InvoiceDocumentType.Quote => "CP",
             InvoiceDocumentType.DeliveryNote => "DL",
             InvoiceDocumentType.SalesOrder => "OB",
+            InvoiceDocumentType.AdvanceTaxDocument => "DD",
             _ => string.IsNullOrWhiteSpace(invoicePrefix) ? string.Empty : invoicePrefix.Trim(),
         };
     }

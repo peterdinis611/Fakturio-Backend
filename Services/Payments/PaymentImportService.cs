@@ -17,7 +17,7 @@ public sealed class PaymentImportService(
     IPaymentLedgerService ledger,
     IAuditLogService audit,
     IFioBankService fio,
-    Psd2SandboxPaymentImport psd2) : IPaymentImportService
+    Psd2PaymentImportRouter psd2) : IPaymentImportService
 {
 
     private static readonly string[] VsHeaders =

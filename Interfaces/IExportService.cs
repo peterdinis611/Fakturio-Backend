@@ -21,6 +21,16 @@ public interface IExportService
         DateOnly? to,
         CancellationToken ct = default);
 
+    Task<ServiceResult<ExportFile>> ExportPohodaXmlAsync(
+        DateOnly? from,
+        DateOnly? to,
+        CancellationToken ct = default);
+
+    Task<ServiceResult<ExportFile>> ExportOmegaXmlAsync(
+        DateOnly? from,
+        DateOnly? to,
+        CancellationToken ct = default);
+
     /// <summary>ZIP: faktury.csv + dph.csv + money-s3.xml for accountants.</summary>
     Task<ServiceResult<ExportFile>> ExportAccountantPackAsync(
         DateOnly? from,
@@ -40,6 +50,12 @@ public interface IExportService
         CancellationToken ct = default);
 
     Task<ServiceResult<ExportFile>> ExportSuhrnnyVykazAsync(
+        int year,
+        int month,
+        CancellationToken ct = default);
+
+    /// <summary>Official FS eDane KVDPHv25 XML for import into eDane / portál FS.</summary>
+    Task<ServiceResult<ExportFile>> ExportEdaneKontrolnyVykazAsync(
         int year,
         int month,
         CancellationToken ct = default);

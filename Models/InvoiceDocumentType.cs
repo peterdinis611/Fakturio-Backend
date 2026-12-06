@@ -22,4 +22,7 @@ public enum InvoiceDocumentType
 
     /// <summary>Objednávka / prijatá objednávka (OB…).</summary>
     SalesOrder = 5,
+
+    /// <summary>Daňový doklad k prijatej platbe / zálohe (DD…) — vstupuje do KV/SV.</summary>
+    AdvanceTaxDocument = 6,
 }

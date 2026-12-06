@@ -662,8 +662,19 @@ public class InvoiceService(
 
         if (proforma.Status is InvoiceStatus.Cancelled or InvoiceStatus.Draft)
             return ServiceResult<InvoiceResponse>.Conflict(
-                "Proforma must be issued (or paid) before creating a tax invoice.",
+                "Proforma must be issued (or paid) before creating an advance tax document.",
                 ErrorCodes.InvalidStatus);
+
+        var alreadyTax = await db.Invoices.AsNoTracking().AnyAsync(
+            i => i.CompanyId == companyId
+                 && i.RelatedInvoiceId == proforma.Id
+                 && i.DocumentType == InvoiceDocumentType.AdvanceTaxDocument
+                 && i.Status != InvoiceStatus.Cancelled,
+            ct);
+        if (alreadyTax)
+            return ServiceResult<InvoiceResponse>.Conflict(
+                "An advance tax document already exists for this proforma.",
+                ErrorCodes.Conflict);
 
         var company = await db.CompanySettings.AsNoTracking().FirstOrDefaultAsync(c => c.Id == companyId, ct);
         var issueDate = request.IssueDate ?? DateOnly.FromDateTime(DateTime.UtcNow);
@@ -677,26 +688,30 @@ public class InvoiceService(
 
         var number = await numbers.NextAsync(
             companyId,
-            InvoiceDocumentType.Invoice,
+            InvoiceDocumentType.AdvanceTaxDocument,
             company?.InvoicePrefix,
             company?.ProformaPrefix,
             company?.CreditNotePrefix,
             ct);
 
         var invoice = CloneHeader(proforma, company, number, issueDate, dueDays);
-        invoice.DocumentType = InvoiceDocumentType.Invoice;
+        invoice.DocumentType = InvoiceDocumentType.AdvanceTaxDocument;
         invoice.Status = InvoiceStatus.Issued;
         invoice.DueDate = dueDate;
+        invoice.DeliveryDate = issueDate; // tax point = payment receipt date
         invoice.RelatedInvoiceId = proforma.Id;
         invoice.RelatedInvoiceNumber = proforma.Number;
         invoice.Notes = string.IsNullOrWhiteSpace(request.Notes)
-            ? $"Daňový doklad k zálohovej faktúre {proforma.Number}"
+            ? $"Daňový doklad k prijatej platbe podľa zálohovej faktúry {proforma.Number}"
             : request.Notes.Trim();
         invoice.VariableSymbol = DigitsOnly(number);
-        invoice.PaidAt = null;
+        invoice.PaidAt = issueDate;
+        invoice.AmountPaid = 0;
 
         CopyItems(proforma, invoice, company);
         InvoiceCalculator.RecalculateTotals(invoice);
+        invoice.AmountPaid = invoice.Total;
+        invoice.Status = InvoiceStatus.Paid;
 
         db.Invoices.Add(invoice);
 
@@ -715,7 +730,7 @@ public class InvoiceService(
             "Invoice",
             invoice.Id,
             invoice.Number,
-            $"Faktúra {invoice.Number} vystavená zo zálohovej {proforma.Number}.",
+            $"Daňový doklad {invoice.Number} k zálohovej {proforma.Number}.",
             new { proformaId = proforma.Id, proformaNumber = proforma.Number },
             ct);
 
@@ -724,7 +739,7 @@ public class InvoiceService(
             "Invoice",
             invoice.Id,
             invoice.Number,
-            $"Faktúra {invoice.Number} vystavená.",
+            $"Daňový doklad {invoice.Number} vystavený.",
             null,
             ct);
 
@@ -1051,6 +1066,8 @@ public class InvoiceService(
         (InvoiceDocumentType.Quote, InvoiceDocumentType.SalesOrder or InvoiceDocumentType.DeliveryNote or InvoiceDocumentType.Invoice) => true,
         (InvoiceDocumentType.SalesOrder, InvoiceDocumentType.DeliveryNote or InvoiceDocumentType.Invoice) => true,
         (InvoiceDocumentType.DeliveryNote, InvoiceDocumentType.Invoice) => true,
+        // Settlement invoice after advance tax document for received payment.
+        (InvoiceDocumentType.AdvanceTaxDocument, InvoiceDocumentType.Invoice) => true,
         _ => false,
     };
 

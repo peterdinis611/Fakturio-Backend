@@ -237,6 +237,94 @@ public class CsvExportService(
             "application/xml; charset=utf-8"));
     }
 
+    public async Task<ServiceResult<ExportFile>> ExportPohodaXmlAsync(
+        DateOnly? from,
+        DateOnly? to,
+        CancellationToken ct = default)
+    {
+        if (ServiceGuards.ValidateDateRange(from, to) is { } rangeError)
+            return Fail(rangeError);
+
+        var companyId = await tenant.GetCompanyIdAsync(ct);
+        var company = await db.CompanySettings.AsNoTracking().FirstOrDefaultAsync(c => c.Id == companyId, ct);
+        var invoices = await (await QueryPostedAsync(from, to, ct))
+            .Include(i => i.Items)
+            .OrderBy(i => i.IssueDate)
+            .ThenBy(i => i.Number)
+            .ToListAsync(ct);
+
+        await WriteExportAsync("pohoda-xml", from, to, invoices.Count, ct);
+        var bytes = PohodaXmlExport.Build(invoices, company?.Ico);
+        var stamp = DateTime.UtcNow.ToString("yyyyMMdd", Inv);
+        return ServiceResult<ExportFile>.Ok(new ExportFile(
+            bytes,
+            $"pohoda-faktury-{stamp}.xml",
+            "application/xml; charset=utf-8"));
+    }
+
+    public async Task<ServiceResult<ExportFile>> ExportOmegaXmlAsync(
+        DateOnly? from,
+        DateOnly? to,
+        CancellationToken ct = default)
+    {
+        if (ServiceGuards.ValidateDateRange(from, to) is { } rangeError)
+            return Fail(rangeError);
+
+        var companyId = await tenant.GetCompanyIdAsync(ct);
+        var company = await db.CompanySettings.AsNoTracking().FirstOrDefaultAsync(c => c.Id == companyId, ct);
+        var invoices = await (await QueryPostedAsync(from, to, ct))
+            .Include(i => i.Items)
+            .OrderBy(i => i.IssueDate)
+            .ThenBy(i => i.Number)
+            .ToListAsync(ct);
+
+        await WriteExportAsync("omega-xml", from, to, invoices.Count, ct);
+        var bytes = OmegaXmlExport.Build(invoices, company?.Ico);
+        var stamp = DateTime.UtcNow.ToString("yyyyMMdd", Inv);
+        return ServiceResult<ExportFile>.Ok(new ExportFile(
+            bytes,
+            $"omega-faktury-{stamp}.xml",
+            "application/xml; charset=utf-8"));
+    }
+
+    public async Task<ServiceResult<ExportFile>> ExportEdaneKontrolnyVykazAsync(
+        int year,
+        int month,
+        CancellationToken ct = default)
+    {
+        if (ServiceGuards.ValidateYear(year) is { } yearError)
+            return Fail(yearError);
+        if (month is < 1 or > 12)
+            return ServiceResult<ExportFile>.BadRequest("Month must be 1–12.", ErrorCodes.InvalidDateRange);
+        if (year < 2025)
+            return ServiceResult<ExportFile>.BadRequest(
+                "eDane KVDPHv25 is available from 2025.",
+                ErrorCodes.InvalidDateRange);
+
+        var (company, documents) = await LoadTaxPeriodAsync(year, month, ct);
+        if (company is null)
+            return ServiceResult<ExportFile>.NotFound("Company not found.", ErrorCodes.NotFound);
+
+        if (string.IsNullOrWhiteSpace(EdaneKvXml.NormalizeSkIcDph(company.IcDph)))
+            return ServiceResult<ExportFile>.BadRequest(
+                "Company IČ DPH (SK##########) is required for eDane KV export.",
+                ErrorCodes.BadRequest);
+
+        await WriteExportAsync("edane-kontrolny-vykaz", new DateOnly(year, month, 1), PeriodEnd(year, month), documents.Count, ct);
+        try
+        {
+            var bytes = EdaneKvXml.KontrolnyVykaz(company, documents, year, month);
+            return ServiceResult<ExportFile>.Ok(new ExportFile(
+                bytes,
+                $"edane-kvdph-{year}{month:00}.xml",
+                "application/xml; charset=utf-8"));
+        }
+        catch (InvalidOperationException ex)
+        {
+            return ServiceResult<ExportFile>.BadRequest(ex.Message, ErrorCodes.BadRequest);
+        }
+    }
+
     public async Task<ServiceResult<ExportFile>> ExportExpensesCsvAsync(
         DateOnly? from,
         DateOnly? to,

@@ -9,6 +9,7 @@ using Fakturio.Api.Services.Auth;
 using Fakturio.Api.Services.Company;
 using Microsoft.AspNetCore.Identity;
 using Fakturio.Api.Services.Customers;
+using Fakturio.Api.Services.Expenses;
 using Fakturio.Api.Services.Exports;
 using Fakturio.Api.Services.Invoices;
 using Fakturio.Api.Services.Jobs;
@@ -53,6 +54,7 @@ public static class DependencyInjection
         services.Configure<TurnstileOptions>(configuration.GetSection(TurnstileOptions.SectionName));
         services.Configure<BankingOptions>(configuration.GetSection(BankingOptions.SectionName));
         services.Configure<PeppolOptions>(configuration.GetSection(PeppolOptions.SectionName));
+        services.Configure<OcrOptions>(configuration.GetSection(OcrOptions.SectionName));
         services.Configure<LogoStorageOptions>(configuration.GetSection(LogoStorageOptions.SectionName));
         services.Configure<AttachmentStorageOptions>(configuration.GetSection(AttachmentStorageOptions.SectionName));
         services.Configure<AdminOptions>(configuration.GetSection(AdminOptions.SectionName));
@@ -218,6 +220,41 @@ public static class DependencyInjection
             client.Timeout = timeout;
             client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
             client.DefaultRequestHeaders.UserAgent.ParseAdd("Fakturio/1.0");
+        });
+        var peppolOpts = configuration.GetSection(PeppolOptions.SectionName).Get<PeppolOptions>() ?? new PeppolOptions();
+        services.AddHttpClient("peppol-ap", client =>
+        {
+            if (!string.IsNullOrWhiteSpace(peppolOpts.AccessPointBaseUrl))
+                client.BaseAddress = new Uri(EnsureTrailingSlash(peppolOpts.AccessPointBaseUrl));
+            client.Timeout = TimeSpan.FromSeconds(Math.Clamp(peppolOpts.TimeoutSeconds, 10, 180));
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("Fakturio/1.0");
+            if (!string.IsNullOrWhiteSpace(peppolOpts.ApiKey))
+                client.DefaultRequestHeaders.Authorization =
+                    new AuthenticationHeaderValue("Bearer", peppolOpts.ApiKey);
+        });
+        var bankingOpts = configuration.GetSection(BankingOptions.SectionName).Get<BankingOptions>() ?? new BankingOptions();
+        services.AddHttpClient("psd2-ais", client =>
+        {
+            if (!string.IsNullOrWhiteSpace(bankingOpts.Psd2Ais.BaseUrl))
+                client.BaseAddress = new Uri(EnsureTrailingSlash(bankingOpts.Psd2Ais.BaseUrl));
+            client.Timeout = TimeSpan.FromSeconds(Math.Clamp(bankingOpts.Psd2Ais.TimeoutSeconds, 10, 120));
+            client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("Fakturio/1.0");
+            if (!string.IsNullOrWhiteSpace(bankingOpts.Psd2Ais.ApiKey))
+                client.DefaultRequestHeaders.Authorization =
+                    new AuthenticationHeaderValue("Bearer", bankingOpts.Psd2Ais.ApiKey);
+        });
+        var ocrOpts = configuration.GetSection(OcrOptions.SectionName).Get<OcrOptions>() ?? new OcrOptions();
+        services.AddHttpClient("expense-ocr", client =>
+        {
+            if (!string.IsNullOrWhiteSpace(ocrOpts.VisionApiBaseUrl))
+                client.BaseAddress = new Uri(EnsureTrailingSlash(ocrOpts.VisionApiBaseUrl));
+            client.Timeout = TimeSpan.FromSeconds(Math.Clamp(ocrOpts.TimeoutSeconds, 10, 180));
+            client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("Fakturio/1.0");
+            if (!string.IsNullOrWhiteSpace(ocrOpts.VisionApiKey))
+                client.DefaultRequestHeaders.Authorization =
+                    new AuthenticationHeaderValue("Bearer", ocrOpts.VisionApiKey);
         });
         services.AddHttpClient("vatcomply", client =>
         {
@@ -420,7 +457,10 @@ public static class DependencyInjection
         services.AddScoped<IFioBankService>(sp => sp.GetRequiredService<FioBankService>());
         services.AddScoped<IBankPaymentImport>(sp => sp.GetRequiredService<FioBankService>());
         services.AddScoped<Psd2SandboxPaymentImport>();
+        services.AddScoped<Psd2AisPaymentImport>();
+        services.AddScoped<Psd2PaymentImportRouter>();
         services.AddScoped<IPaymentImportService, PaymentImportService>();
+        services.AddScoped<IExpenseOcrService, HeuristicExpenseOcrService>();
         services.AddScoped<INoteService, NoteService>();
         services.AddScoped<IUserService, UserService>();
         services.AddScoped<IGdprService, GdprService>();

@@ -21,6 +21,7 @@ public static class IsdocExport
         {
             InvoiceDocumentType.CreditNote => 2,
             InvoiceDocumentType.Proforma => 4,
+            InvoiceDocumentType.AdvanceTaxDocument => 1, // tax document for received payment
             InvoiceDocumentType.Invoice => 1,
             _ => 1
         };

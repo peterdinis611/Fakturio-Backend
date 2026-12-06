@@ -39,6 +39,26 @@ public sealed class ExportsController(IExportService exports) : ApiControllerBas
         CancellationToken ct = default)
         => (await exports.ExportMoneyS3XmlAsync(from, to, ct)).ToFileResult(this);
 
+    /// <summary>Stormware Pohoda dataPack XML of posted invoices.</summary>
+    [HttpGet("pohoda.xml")]
+    [Produces("application/xml")]
+    [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
+    public async Task<ActionResult> Pohoda(
+        [FromQuery] DateOnly? from = null,
+        [FromQuery] DateOnly? to = null,
+        CancellationToken ct = default)
+        => (await exports.ExportPohodaXmlAsync(from, to, ct)).ToFileResult(this);
+
+    /// <summary>KROS Omega–oriented XML of posted invoices.</summary>
+    [HttpGet("omega.xml")]
+    [Produces("application/xml")]
+    [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
+    public async Task<ActionResult> Omega(
+        [FromQuery] DateOnly? from = null,
+        [FromQuery] DateOnly? to = null,
+        CancellationToken ct = default)
+        => (await exports.ExportOmegaXmlAsync(from, to, ct)).ToFileResult(this);
+
     /// <summary>ZIP pack: CSV invoices + VAT + Money S3 XML + README.</summary>
     [HttpGet("accountant-pack.zip")]
     [Produces("application/zip")]
@@ -79,4 +99,14 @@ public sealed class ExportsController(IExportService exports) : ApiControllerBas
         [FromQuery] int month,
         CancellationToken ct = default)
         => (await exports.ExportSuhrnnyVykazAsync(year, month, ct)).ToFileResult(this);
+
+    /// <summary>Official eDane KVDPHv25 XML (import into eDane / portál FS).</summary>
+    [HttpGet("edane/kontrolny-vykaz.xml")]
+    [Produces("application/xml")]
+    [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
+    public async Task<ActionResult> EdaneKontrolnyVykaz(
+        [FromQuery] int year,
+        [FromQuery] int month,
+        CancellationToken ct = default)
+        => (await exports.ExportEdaneKontrolnyVykazAsync(year, month, ct)).ToFileResult(this);
 }

@@ -46,6 +46,7 @@ public static class MoneyS3XmlExport
         {
             InvoiceDocumentType.Proforma => "2",
             InvoiceDocumentType.CreditNote => "3",
+            InvoiceDocumentType.AdvanceTaxDocument => "4",
             _ => "1",
         };
 

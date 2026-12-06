@@ -18,7 +18,10 @@ public static class SkVatXml
         var issued = TaxInvoices(documents, DocumentFlow.Issued);
         var received = TaxInvoices(documents, DocumentFlow.Received);
         var credits = issued.Where(i => i.DocumentType == InvoiceDocumentType.CreditNote).ToList();
-        var sales = issued.Where(i => i.DocumentType == InvoiceDocumentType.Invoice && !InvoiceLegalTexts.IsReverseCharge(i)).ToList();
+        var sales = issued
+            .Where(i => i.DocumentType is InvoiceDocumentType.Invoice or InvoiceDocumentType.AdvanceTaxDocument)
+            .Where(i => !InvoiceLegalTexts.IsReverseCharge(i))
+            .ToList();
 
         var a1 = sales.Where(i => HasSkVatId(i.CustomerIcDph, i.CustomerCountry)).ToList();
         var a2 = sales.Where(i => !HasSkVatId(i.CustomerIcDph, i.CustomerCountry)).ToList();
@@ -70,7 +73,9 @@ public static class SkVatXml
     {
         var lines = documents
             .Where(i => i.Flow == DocumentFlow.Issued)
-            .Where(i => i.DocumentType is InvoiceDocumentType.Invoice or InvoiceDocumentType.CreditNote)
+            .Where(i => i.DocumentType is InvoiceDocumentType.Invoice
+                or InvoiceDocumentType.CreditNote
+                or InvoiceDocumentType.AdvanceTaxDocument)
             .Where(i => i.Status is InvoiceStatus.Issued or InvoiceStatus.Paid or InvoiceStatus.Overdue)
             .Where(InvoiceLegalTexts.IsReverseCharge)
             .Where(i => !string.IsNullOrWhiteSpace(i.CustomerIcDph))
@@ -152,7 +157,9 @@ public static class SkVatXml
 
     private static bool IsOssSupply(Invoice invoice)
     {
-        if (invoice.DocumentType is not (InvoiceDocumentType.Invoice or InvoiceDocumentType.CreditNote))
+        if (invoice.DocumentType is not (InvoiceDocumentType.Invoice
+            or InvoiceDocumentType.CreditNote
+            or InvoiceDocumentType.AdvanceTaxDocument))
             return false;
         if (InvoiceLegalTexts.IsReverseCharge(invoice))
             return false;
@@ -199,7 +206,9 @@ public static class SkVatXml
         documents
             .Where(i => i.Flow == flow)
             .Where(i => i.Status is InvoiceStatus.Issued or InvoiceStatus.Paid or InvoiceStatus.Overdue)
-            .Where(i => i.DocumentType is InvoiceDocumentType.Invoice or InvoiceDocumentType.CreditNote)
+            .Where(i => i.DocumentType is InvoiceDocumentType.Invoice
+                or InvoiceDocumentType.CreditNote
+                or InvoiceDocumentType.AdvanceTaxDocument)
             .OrderBy(i => i.IssueDate)
             .ThenBy(i => i.Number)
             .ToList();

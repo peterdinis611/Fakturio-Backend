@@ -275,6 +275,7 @@ public static class InvoiceMapper
         InvoiceDocumentType.Quote => "Cenová ponuka",
         InvoiceDocumentType.DeliveryNote => "Dodací list",
         InvoiceDocumentType.SalesOrder => "Objednávka",
+        InvoiceDocumentType.AdvanceTaxDocument => "Daňový doklad k zálohovej platbe",
         _ => "Faktúra"
     };
 
@@ -287,6 +288,7 @@ public static class InvoiceMapper
     [
         InvoiceDocumentType.Invoice,
         InvoiceDocumentType.CreditNote,
+        InvoiceDocumentType.AdvanceTaxDocument,
     ];
 
     /// <summary>Tax / revenue documents only (excludes proforma, quotes, delivery, orders).</summary>

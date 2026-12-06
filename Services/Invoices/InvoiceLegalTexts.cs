@@ -24,6 +24,16 @@ public static class InvoiceLegalTexts
                 "Tento doklad nie je daňovým dokladom podľa zákona č. 222/2004 Z. z. o dani z pridanej hodnoty.");
         }
 
+        if (invoice.DocumentType == InvoiceDocumentType.AdvanceTaxDocument)
+        {
+            clauses.Add(
+                "Daňový doklad k prijatej platbe podľa zákona č. 222/2004 Z. z. o dani z pridanej hodnoty.");
+            if (!string.IsNullOrWhiteSpace(invoice.RelatedInvoiceNumber))
+            {
+                clauses.Add($"Vzťahuje sa k zálohovej faktúre č. {invoice.RelatedInvoiceNumber.Trim()}.");
+            }
+        }
+
         if (invoice.DocumentType == InvoiceDocumentType.CreditNote)
         {
             clauses.Add(
@@ -52,7 +62,7 @@ public static class InvoiceLegalTexts
         }
 
         if (invoice.SellerIsVatPayer
-            && invoice.DocumentType == InvoiceDocumentType.Invoice
+            && invoice.DocumentType is InvoiceDocumentType.Invoice or InvoiceDocumentType.AdvanceTaxDocument
             && !IsReverseCharge(invoice)
             && invoice.VatTotal == 0
             && invoice.Items.Count > 0
@@ -109,6 +119,10 @@ public static class InvoiceLegalTexts
     {
         InvoiceDocumentType.Proforma => "zaloha",
         InvoiceDocumentType.CreditNote => "dobropis",
+        InvoiceDocumentType.AdvanceTaxDocument => "danovy_doklad_zaloha",
+        InvoiceDocumentType.Quote => "ponuka",
+        InvoiceDocumentType.DeliveryNote => "dodaci_list",
+        InvoiceDocumentType.SalesOrder => "objednavka",
         _ => "faktura",
     };
 
