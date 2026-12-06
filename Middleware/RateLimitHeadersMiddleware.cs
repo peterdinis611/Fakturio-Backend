@@ -7,7 +7,7 @@ namespace Fakturio.Api.Middleware;
 
 /// <summary>
 /// Best-effort <c>X-RateLimit-Limit</c> on allowed responses for rate-limited endpoints.
-/// Remaining is not exposed by ASP.NET sliding-window leases; 429 responses set Remaining=0 in OnRejected.
+/// Remaining is not exposed by ASP.NET token-bucket/sliding leases; 429 responses set Remaining=0 in OnRejected.
 /// </summary>
 public sealed class RateLimitHeadersMiddleware(
     RequestDelegate next,

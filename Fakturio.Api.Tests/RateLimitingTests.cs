@@ -34,6 +34,10 @@ public class RateLimitingTests
         await using var stream = await last.Content.ReadAsStreamAsync();
         using var doc = await JsonDocument.ParseAsync(stream);
         Assert.Equal("rate_limited", doc.RootElement.GetProperty("code").GetString());
+        Assert.Equal("Príliš veľa požiadaviek", doc.RootElement.GetProperty("title").GetString());
+        Assert.Contains("Príliš veľa", doc.RootElement.GetProperty("detail").GetString());
+        Assert.True(doc.RootElement.TryGetProperty("retryAfterSeconds", out var retry));
+        Assert.True(retry.ValueKind is JsonValueKind.Number or JsonValueKind.Null);
         Assert.True(last.Headers.Contains("Retry-After") || last.Headers.Contains("X-RateLimit-Remaining"));
     }
 

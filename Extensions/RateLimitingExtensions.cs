@@ -45,8 +45,16 @@ public static class RateLimitingExtensions
                 var response = context.HttpContext.Response;
                 response.StatusCode = StatusCodes.Status429TooManyRequests;
 
+                int? retryAfterSeconds = null;
                 if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
-                    response.Headers.RetryAfter = ((int)Math.Ceiling(retryAfter.TotalSeconds)).ToString();
+                {
+                    retryAfterSeconds = Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds));
+                    response.Headers.RetryAfter = retryAfterSeconds.Value.ToString();
+                    response.Headers["X-RateLimit-Reset"] = DateTimeOffset.UtcNow
+                        .AddSeconds(retryAfterSeconds.Value)
+                        .ToUnixTimeSeconds()
+                        .ToString();
+                }
 
                 var policy = ResolvePolicyName(context.HttpContext);
                 if (policy is not null && TryGetPermitLimit(opts, policy, out var limit))
@@ -55,14 +63,19 @@ public static class RateLimitingExtensions
                     response.Headers["X-RateLimit-Remaining"] = "0";
                 }
 
+                var detail = retryAfterSeconds is { } s
+                    ? $"Príliš veľa požiadaviek. Skús znova o {s} s."
+                    : "Príliš veľa požiadaviek. Skús znova o chvíľu.";
+
                 await response.WriteAsJsonAsync(
                     new
                     {
                         type = $"https://httpstatuses.com/{StatusCodes.Status429TooManyRequests}",
-                        title = "Too Many Requests",
+                        title = "Príliš veľa požiadaviek",
                         status = StatusCodes.Status429TooManyRequests,
-                        detail = "Rate limit exceeded. Try again later.",
+                        detail,
                         code = "rate_limited",
+                        retryAfterSeconds,
                         instance = context.HttpContext.Request.Path.Value,
                     },
                     cancellationToken);
@@ -80,76 +93,116 @@ public static class RateLimitingExtensions
                 return;
             }
 
+            // Auth / password: strict sliding, no queue (abuse protection).
             options.AddPolicy(AuthPolicy, httpContext =>
-                CreatePartition(
+                CreateSlidingOrRedis(
                     httpContext,
                     opts,
                     $"auth:{GetPartitionKey(httpContext)}",
                     Math.Max(1, opts.AuthPermitLimit),
-                    Math.Max(1, opts.AuthWindowSeconds)));
-
-            options.AddPolicy(ApiPolicy, httpContext =>
-                CreatePartition(
-                    httpContext,
-                    opts,
-                    $"api:{GetPartitionKey(httpContext)}",
-                    Math.Max(1, opts.ApiPermitLimit),
-                    Math.Max(1, opts.ApiWindowSeconds)));
-
-            options.AddPolicy(PublicPolicy, httpContext =>
-                CreatePartition(
-                    httpContext,
-                    opts,
-                    $"public:{GetClientIp(httpContext)}",
-                    Math.Max(1, opts.PublicPermitLimit),
-                    Math.Max(1, opts.PublicWindowSeconds)));
-
-            options.AddPolicy(IntegrationsPolicy, httpContext =>
-                CreatePartition(
-                    httpContext,
-                    opts,
-                    $"integrations:{GetPartitionKey(httpContext)}",
-                    Math.Max(1, opts.IntegrationsPermitLimit),
-                    Math.Max(1, opts.IntegrationsWindowSeconds)));
+                    Math.Max(1, opts.AuthWindowSeconds),
+                    queueLimit: 0));
 
             options.AddPolicy(PasswordPolicy, httpContext =>
-                CreatePartition(
+                CreateSlidingOrRedis(
                     httpContext,
                     opts,
                     $"password:{GetClientIp(httpContext)}",
                     Math.Max(1, opts.PasswordPermitLimit),
-                    Math.Max(1, opts.PasswordWindowSeconds)));
+                    Math.Max(1, opts.PasswordWindowSeconds),
+                    queueLimit: 0));
+
+            options.AddPolicy(PublicPolicy, httpContext =>
+                CreateSlidingOrRedis(
+                    httpContext,
+                    opts,
+                    $"public:{GetClientIp(httpContext)}",
+                    Math.Max(1, opts.PublicPermitLimit),
+                    Math.Max(1, opts.PublicWindowSeconds),
+                    queueLimit: 0));
+
+            // API + integrations: token bucket + short queue for SPA bursts / double-clicks.
+            options.AddPolicy(ApiPolicy, httpContext =>
+                CreateApiOrRedis(
+                    httpContext,
+                    opts,
+                    $"api:{GetPartitionKey(httpContext)}",
+                    Math.Max(1, opts.ApiPermitLimit),
+                    Math.Max(1, opts.ApiWindowSeconds),
+                    Math.Max(1, opts.ApiBurstLimit),
+                    Math.Max(0, opts.ApiQueueLimit)));
+
+            options.AddPolicy(IntegrationsPolicy, httpContext =>
+                CreateApiOrRedis(
+                    httpContext,
+                    opts,
+                    $"integrations:{GetPartitionKey(httpContext)}",
+                    Math.Max(1, opts.IntegrationsPermitLimit),
+                    Math.Max(1, opts.IntegrationsWindowSeconds),
+                    Math.Max(1, opts.IntegrationsBurstLimit),
+                    Math.Max(0, opts.IntegrationsQueueLimit)));
         });
 
         return services;
     }
 
-    private static RateLimitPartition<string> CreatePartition(
+    private static RateLimitPartition<string> CreateSlidingOrRedis(
         HttpContext httpContext,
         RateLimitingOptions opts,
         string partitionKey,
         int permitLimit,
-        int windowSeconds)
+        int windowSeconds,
+        int queueLimit)
     {
-        if (opts.UseRedis)
-        {
-            var mux = httpContext.RequestServices.GetService<IConnectionMultiplexer>();
-            if (mux is not null)
-            {
-                var window = TimeSpan.FromSeconds(windowSeconds);
-                return RateLimitPartition.Get(
-                    partitionKey,
-                    key => new RedisFixedWindowRateLimiter(mux, key, permitLimit, window));
-            }
-        }
+        if (TryRedis(httpContext, opts, partitionKey, permitLimit, windowSeconds, out var redis))
+            return redis;
 
-        return SlidingPartition(partitionKey, permitLimit, windowSeconds);
+        return SlidingPartition(partitionKey, permitLimit, windowSeconds, queueLimit);
+    }
+
+    private static RateLimitPartition<string> CreateApiOrRedis(
+        HttpContext httpContext,
+        RateLimitingOptions opts,
+        string partitionKey,
+        int permitLimit,
+        int windowSeconds,
+        int burstLimit,
+        int queueLimit)
+    {
+        if (TryRedis(httpContext, opts, partitionKey, permitLimit, windowSeconds, out var redis))
+            return redis;
+
+        return TokenBucketPartition(partitionKey, permitLimit, windowSeconds, burstLimit, queueLimit);
+    }
+
+    private static bool TryRedis(
+        HttpContext httpContext,
+        RateLimitingOptions opts,
+        string partitionKey,
+        int permitLimit,
+        int windowSeconds,
+        out RateLimitPartition<string> partition)
+    {
+        partition = default!;
+        if (!opts.UseRedis)
+            return false;
+
+        var mux = httpContext.RequestServices.GetService<IConnectionMultiplexer>();
+        if (mux is null)
+            return false;
+
+        var window = TimeSpan.FromSeconds(windowSeconds);
+        partition = RateLimitPartition.Get(
+            partitionKey,
+            key => new RedisFixedWindowRateLimiter(mux, key, permitLimit, window));
+        return true;
     }
 
     private static RateLimitPartition<string> SlidingPartition(
         string partitionKey,
         int permitLimit,
-        int windowSeconds)
+        int windowSeconds,
+        int queueLimit)
     {
         var window = TimeSpan.FromSeconds(windowSeconds);
         var segments = Math.Clamp(windowSeconds / 10, 2, 12);
@@ -161,7 +214,35 @@ public static class RateLimitingExtensions
                 PermitLimit = permitLimit,
                 Window = window,
                 SegmentsPerWindow = segments,
-                QueueLimit = 0,
+                QueueLimit = queueLimit,
+                QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+                AutoReplenishment = true,
+            });
+    }
+
+    /// <summary>
+    /// Token bucket: burst up to <paramref name="burstLimit"/>, then refill
+    /// <c>permitLimit / windowSeconds</c> tokens per second (min 1/s).
+    /// </summary>
+    private static RateLimitPartition<string> TokenBucketPartition(
+        string partitionKey,
+        int permitLimit,
+        int windowSeconds,
+        int burstLimit,
+        int queueLimit)
+    {
+        var tokensPerSecond = Math.Max(1, (int)Math.Ceiling(permitLimit / (double)Math.Max(1, windowSeconds)));
+        var tokenLimit = Math.Max(burstLimit, tokensPerSecond);
+
+        return RateLimitPartition.GetTokenBucketLimiter(
+            partitionKey,
+            _ => new TokenBucketRateLimiterOptions
+            {
+                TokenLimit = tokenLimit,
+                TokensPerPeriod = tokensPerSecond,
+                ReplenishmentPeriod = TimeSpan.FromSeconds(1),
+                QueueLimit = queueLimit,
+                QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
                 AutoReplenishment = true,
             });
     }
@@ -195,9 +276,9 @@ public static class RateLimitingExtensions
         limit = policy switch
         {
             AuthPolicy => opts.AuthPermitLimit,
-            ApiPolicy => opts.ApiPermitLimit,
+            ApiPolicy => Math.Max(opts.ApiPermitLimit, opts.ApiBurstLimit),
             PublicPolicy => opts.PublicPermitLimit,
-            IntegrationsPolicy => opts.IntegrationsPermitLimit,
+            IntegrationsPolicy => Math.Max(opts.IntegrationsPermitLimit, opts.IntegrationsBurstLimit),
             PasswordPolicy => opts.PasswordPermitLimit,
             _ => 0,
         };
