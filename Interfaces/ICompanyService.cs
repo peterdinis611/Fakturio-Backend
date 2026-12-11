@@ -19,6 +19,9 @@ public interface ICompanyService
         UpdateCompanyEInvoiceSettingsRequest request,
         CancellationToken ct = default);
 
+    Task<ServiceResult<MfEinvoiceKeyPairResponse>> GenerateMfKeyPairAsync(
+        CancellationToken ct = default);
+
     Task<ServiceResult<CompanySettingsResponse>> UpdateAsync(
         UpdateCompanySettingsRequest request,
         CancellationToken ct = default);

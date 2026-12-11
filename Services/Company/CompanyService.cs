@@ -1,5 +1,7 @@
+using System.Security.Cryptography;
 using Fakturio.Api.Caching;
 using Fakturio.Api.Common;
+using Fakturio.Api.Configuration;
 using Fakturio.Api.Data;
 using Fakturio.Api.Dtos;
 using Fakturio.Api.Interfaces;
@@ -8,6 +10,7 @@ using Fakturio.Api.Models;
 using Fakturio.Api.Services.Common;
 using Fakturio.Api.Services.Security;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace Fakturio.Api.Services.Company;
 
@@ -19,6 +22,7 @@ public class CompanyService(
     IAuditLogService audit,
     IFioTokenProtector fioTokens,
     IIntegrationSecretProtector integrationSecrets,
+    IOptions<PeppolOptions> peppolOptions,
     ICompanyAccess access) : ICompanyService
 {
     public async Task<CompanySettingsResponse> GetAsync(CancellationToken ct = default)
@@ -110,15 +114,35 @@ public class CompanyService(
         return ServiceResult<CompanyEInvoiceSettingsResponse>.Ok(ToEInvoiceSettings(company));
     }
 
-    private static CompanyEInvoiceSettingsResponse ToEInvoiceSettings(CompanySettings c) => new(
-        c.MfEinvoiceUserId,
-        !string.IsNullOrWhiteSpace(c.MfEinvoicePrivateKeyPem),
-        c.MfEinvoiceUseDev,
-        c.PeppolParticipantId,
-        c.PeppolClientId,
-        !string.IsNullOrWhiteSpace(c.PeppolClientSecret),
-        c.MfEinvoiceUserId is > 0 && !string.IsNullOrWhiteSpace(c.MfEinvoicePrivateKeyPem),
-        !string.IsNullOrWhiteSpace(c.PeppolParticipantId));
+    public Task<ServiceResult<MfEinvoiceKeyPairResponse>> GenerateMfKeyPairAsync(
+        CancellationToken ct = default)
+    {
+        // RSA 2048 PKCS#8 private + SubjectPublicKeyInfo public (MF serviceAccountPublicKey).
+        using var rsa = RSA.Create(2048);
+        var privatePem = rsa.ExportPkcs8PrivateKeyPem();
+        var publicPem = rsa.ExportSubjectPublicKeyInfoPem();
+        return Task.FromResult(ServiceResult<MfEinvoiceKeyPairResponse>.Ok(
+            new MfEinvoiceKeyPairResponse(privatePem, publicPem)));
+    }
+
+    private CompanyEInvoiceSettingsResponse ToEInvoiceSettings(CompanySettings c)
+    {
+        var peppol = peppolOptions.Value;
+        var hasAp = !string.IsNullOrWhiteSpace(peppol.AccessPointBaseUrl);
+        var sendConfigured = hasAp || peppol.SandboxSendEnabled;
+        var mode = hasAp ? "access-point" : peppol.SandboxSendEnabled ? "sandbox" : "off";
+        return new(
+            c.MfEinvoiceUserId,
+            !string.IsNullOrWhiteSpace(c.MfEinvoicePrivateKeyPem),
+            c.MfEinvoiceUseDev,
+            c.PeppolParticipantId,
+            c.PeppolClientId,
+            !string.IsNullOrWhiteSpace(c.PeppolClientSecret),
+            c.MfEinvoiceUserId is > 0 && !string.IsNullOrWhiteSpace(c.MfEinvoicePrivateKeyPem),
+            !string.IsNullOrWhiteSpace(c.PeppolParticipantId),
+            sendConfigured,
+            mode);
+    }
 
     public async Task<ServiceResult<CompanySettingsResponse>> UpdateAsync(
         UpdateCompanySettingsRequest request,

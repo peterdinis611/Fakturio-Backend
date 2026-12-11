@@ -76,3 +76,9 @@ Production **fails fast at startup** unless `Security:AllowInsecureProductionDef
 ### Multi-company
 
 Membership table + JWT `company_id` + `GET /api/auth/companies` / `POST /api/auth/switch-company`. See `docs/MULTI_COMPANY.md`.
+
+### E-invoice (MF / Peppol)
+
+- **Development:** `Peppol:SandboxSendEnabled=true` (audit queue, no AS4). Ostrý AP: `Peppol__AccessPointBaseUrl` + `Peppol__ApiKey`.
+- **Per company (UI):** Settings → E-faktúra — generate RSA pair, paste MF User ID, upload public key to MF `serviceAccountPublicKey`, set Peppol participant (`0245:DIČ`).
+- Endpoints: `GET|PUT /api/company/einvoice`, `POST /api/company/einvoice/generate-key`, send via `/api/integrations/einvoice/send` and `/api/integrations/peppol/send`.

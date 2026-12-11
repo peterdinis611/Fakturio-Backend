@@ -12,7 +12,7 @@ public sealed class PeppolOptions
 
     /// <summary>
     /// HTTP access-point base URL (Storecove / Oxalis REST / custom AP gateway).
-    /// When set, send posts ISDOC to {AccessPointBaseUrl}/send with optional ApiKey.
+    /// When set, send posts UBL 2.1 to {AccessPointBaseUrl}/{SendPath} with optional ApiKey.
     /// </summary>
     public string? AccessPointBaseUrl { get; set; }
 

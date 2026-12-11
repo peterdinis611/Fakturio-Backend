@@ -41,6 +41,13 @@ public sealed class CompanyController(ICompanyService company) : ApiControllerBa
         CancellationToken ct)
         => (await company.UpdateEInvoiceSettingsAsync(request, ct)).ToActionResult(this);
 
+    /// <summary>Generate RSA key pair for MF eInvoice API-Key auth (does not persist).</summary>
+    [HttpPost("einvoice/generate-key")]
+    [ProducesResponseType(typeof(MfEinvoiceKeyPairResponse), StatusCodes.Status200OK)]
+    public async Task<ActionResult<MfEinvoiceKeyPairResponse>> GenerateMfKey(
+        CancellationToken ct)
+        => (await company.GenerateMfKeyPairAsync(ct)).ToActionResult(this);
+
     [HttpPut]
     [ProducesResponseType(typeof(CompanySettingsResponse), StatusCodes.Status200OK)]
     public async Task<ActionResult<CompanySettingsResponse>> Update(

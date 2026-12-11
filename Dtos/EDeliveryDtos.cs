@@ -22,7 +22,15 @@ public record CompanyEInvoiceSettingsResponse(
     string? PeppolClientId,
     bool HasPeppolClientSecret,
     bool MfReady,
-    bool PeppolReady
+    bool PeppolReady,
+    /// <summary>True when AccessPointBaseUrl or SandboxSendEnabled is set in appsettings.</summary>
+    bool PeppolSendConfigured,
+    string PeppolSendMode
+);
+
+public record MfEinvoiceKeyPairResponse(
+    string PrivateKeyPem,
+    string PublicKeyPem
 );
 
 public record MfEinvoiceSendRequest(
