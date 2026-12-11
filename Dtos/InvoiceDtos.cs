@@ -29,6 +29,43 @@ public record CreateInvoiceRequest(
     IReadOnlyList<CreateInvoiceItemRequest> Items
 );
 
+public record BulkCreateInvoicesRequest(
+    IReadOnlyList<CreateInvoiceRequest> Invoices
+);
+
+public record BulkCreateInvoiceResult(
+    int Index,
+    bool Success,
+    Guid? InvoiceId,
+    string? Number,
+    string? Error,
+    string? ErrorCode
+);
+
+public record BulkCreateInvoicesResponse(
+    int Created,
+    int Failed,
+    IReadOnlyList<BulkCreateInvoiceResult> Results
+);
+
+public record BulkDeleteInvoicesRequest(
+    IReadOnlyList<Guid> Ids
+);
+
+public record BulkDeleteInvoiceResult(
+    Guid Id,
+    bool Success,
+    string? Number,
+    string? Error,
+    string? ErrorCode
+);
+
+public record BulkDeleteInvoicesResponse(
+    int Deleted,
+    int Failed,
+    IReadOnlyList<BulkDeleteInvoiceResult> Results
+);
+
 public record UpdateInvoiceRequest(
     Guid CustomerId,
     DateOnly IssueDate,

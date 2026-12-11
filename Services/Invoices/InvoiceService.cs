@@ -270,6 +270,149 @@ public class InvoiceService(
         return ServiceResult<InvoiceResponse>.Created(InvoiceMapper.ToResponse(invoice));
     }
 
+    public async Task<ServiceResult<BulkCreateInvoicesResponse>> CreateBulkAsync(
+        BulkCreateInvoicesRequest request,
+        CancellationToken ct = default)
+    {
+        if (request.Invoices is null || request.Invoices.Count == 0)
+        {
+            return ServiceResult<BulkCreateInvoicesResponse>.BadRequest(
+                "Pridaj aspoň jednu faktúru.",
+                ErrorCodes.BadRequest);
+        }
+
+        if (request.Invoices.Count > 50)
+        {
+            return ServiceResult<BulkCreateInvoicesResponse>.BadRequest(
+                "Maximálne 50 faktúr naraz.",
+                ErrorCodes.BadRequest);
+        }
+
+        if (await access.RequireAsync(CompanyPermission.WriteDocuments, ct) is { } denied)
+        {
+            return ServiceResult<BulkCreateInvoicesResponse>.Fail(
+                denied.Error ?? "Forbidden.",
+                denied.StatusCode,
+                denied.ErrorCode);
+        }
+
+        var results = new List<BulkCreateInvoiceResult>(request.Invoices.Count);
+        var created = 0;
+        var failed = 0;
+
+        for (var i = 0; i < request.Invoices.Count; i++)
+        {
+            var row = request.Invoices[i];
+            try
+            {
+                var result = await CreateAsync(row, ct);
+                if (result.Success && result.Data is not null)
+                {
+                    created++;
+                    results.Add(new BulkCreateInvoiceResult(
+                        i,
+                        true,
+                        result.Data.Id,
+                        result.Data.Number,
+                        null,
+                        null));
+                }
+                else
+                {
+                    failed++;
+                    results.Add(new BulkCreateInvoiceResult(
+                        i,
+                        false,
+                        null,
+                        null,
+                        result.Error ?? "Vytvorenie zlyhalo.",
+                        result.ErrorCode));
+                }
+            }
+            catch (Exception ex)
+            {
+                failed++;
+                results.Add(new BulkCreateInvoiceResult(
+                    i,
+                    false,
+                    null,
+                    null,
+                    ex.Message,
+                    ErrorCodes.BadRequest));
+            }
+        }
+
+        return ServiceResult<BulkCreateInvoicesResponse>.Ok(
+            new BulkCreateInvoicesResponse(created, failed, results));
+    }
+
+    public async Task<ServiceResult<BulkDeleteInvoicesResponse>> DeleteBulkAsync(
+        BulkDeleteInvoicesRequest request,
+        CancellationToken ct = default)
+    {
+        if (request.Ids is null || request.Ids.Count == 0)
+        {
+            return ServiceResult<BulkDeleteInvoicesResponse>.BadRequest(
+                "Vyber aspoň jednu faktúru.",
+                ErrorCodes.BadRequest);
+        }
+
+        if (request.Ids.Count > 50)
+        {
+            return ServiceResult<BulkDeleteInvoicesResponse>.BadRequest(
+                "Maximálne 50 faktúr naraz.",
+                ErrorCodes.BadRequest);
+        }
+
+        if (await access.RequireAsync(CompanyPermission.DeleteDocuments, ct) is { } denied)
+        {
+            return ServiceResult<BulkDeleteInvoicesResponse>.Fail(
+                denied.Error ?? "Forbidden.",
+                denied.StatusCode,
+                denied.ErrorCode);
+        }
+
+        var results = new List<BulkDeleteInvoiceResult>(request.Ids.Count);
+        var deleted = 0;
+        var failed = 0;
+
+        foreach (var id in request.Ids)
+        {
+            try
+            {
+                var result = await DeleteAsync(id, ct);
+                if (result.Success)
+                {
+                    deleted++;
+                    results.Add(new BulkDeleteInvoiceResult(id, true, null, null, null));
+                }
+                else
+                {
+                    failed++;
+                    results.Add(new BulkDeleteInvoiceResult(
+                        id,
+                        false,
+                        null,
+                        result.Error ?? "Zmazanie zlyhalo.",
+                        result.ErrorCode));
+                }
+            }
+            catch (Exception ex)
+            {
+                failed++;
+                results.Add(new BulkDeleteInvoiceResult(
+                    id,
+                    false,
+                    null,
+                    ex.Message,
+                    ErrorCodes.BadRequest));
+            }
+        }
+
+        return ServiceResult<BulkDeleteInvoicesResponse>.Ok(
+            new BulkDeleteInvoicesResponse(deleted, failed, results));
+    }
+
     public async Task<ServiceResult<InvoiceResponse>> UpdateAsync(
         Guid id,
         UpdateInvoiceRequest request,

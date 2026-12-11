@@ -107,6 +107,39 @@ public class CreateInvoiceRequestValidator : AbstractValidator<CreateInvoiceRequ
         ["bank_transfer", "cash", "card", "other"];
 }
 
+public class BulkCreateInvoicesRequestValidator : AbstractValidator<BulkCreateInvoicesRequest>
+{
+    public BulkCreateInvoicesRequestValidator()
+    {
+        RuleFor(x => x.Invoices)
+            .NotNull().WithMessage("Zoznam faktúr je povinný.")
+            .Must(list => list is { Count: > 0 })
+            .WithMessage("Pridaj aspoň jednu faktúru.")
+            .Must(list => list is null || list.Count <= 50)
+            .WithMessage("Maximálne 50 faktúr naraz.");
+
+        RuleForEach(x => x.Invoices)
+            .SetValidator(new CreateInvoiceRequestValidator());
+    }
+}
+
+public class BulkDeleteInvoicesRequestValidator : AbstractValidator<BulkDeleteInvoicesRequest>
+{
+    public BulkDeleteInvoicesRequestValidator()
+    {
+        RuleFor(x => x.Ids)
+            .NotNull().WithMessage("Zoznam ID je povinný.")
+            .Must(list => list is { Count: > 0 })
+            .WithMessage("Vyber aspoň jednu faktúru.")
+            .Must(list => list is null || list.Count <= 50)
+            .WithMessage("Maximálne 50 faktúr naraz.")
+            .Must(list => list is null || list.Distinct().Count() == list.Count)
+            .WithMessage("ID faktúr musia byť unikátne.");
+
+        RuleForEach(x => x.Ids).NotEmpty();
+    }
+}
+
 public class UpdateInvoiceRequestValidator : AbstractValidator<UpdateInvoiceRequest>
 {
     public UpdateInvoiceRequestValidator()

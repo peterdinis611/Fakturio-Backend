@@ -139,6 +139,22 @@ public sealed class InvoicesController(
         return result.ToActionResult(this, nameof(Get), i => new { id = i.Id });
     }
 
+    /// <summary>Create up to 50 invoices in one request (per-row success/failure).</summary>
+    [HttpPost("bulk")]
+    [ProducesResponseType(typeof(BulkCreateInvoicesResponse), StatusCodes.Status200OK)]
+    public async Task<ActionResult<BulkCreateInvoicesResponse>> CreateBulk(
+        [FromBody] BulkCreateInvoicesRequest request,
+        CancellationToken ct)
+        => (await invoices.CreateBulkAsync(request, ct)).ToActionResult(this);
+
+    /// <summary>Delete up to 50 draft invoices (per-id success/failure).</summary>
+    [HttpPost("bulk-delete")]
+    [ProducesResponseType(typeof(BulkDeleteInvoicesResponse), StatusCodes.Status200OK)]
+    public async Task<ActionResult<BulkDeleteInvoicesResponse>> DeleteBulk(
+        [FromBody] BulkDeleteInvoicesRequest request,
+        CancellationToken ct)
+        => (await invoices.DeleteBulkAsync(request, ct)).ToActionResult(this);
+
     [HttpPut("{id:guid}")]
     [ProducesResponseType(typeof(InvoiceResponse), StatusCodes.Status200OK)]
     public async Task<ActionResult<InvoiceResponse>> Update(

@@ -18,6 +18,14 @@ public interface IInvoiceService
         CreateInvoiceRequest request,
         CancellationToken ct = default);
 
+    Task<ServiceResult<BulkCreateInvoicesResponse>> CreateBulkAsync(
+        BulkCreateInvoicesRequest request,
+        CancellationToken ct = default);
+
+    Task<ServiceResult<BulkDeleteInvoicesResponse>> DeleteBulkAsync(
+        BulkDeleteInvoicesRequest request,
+        CancellationToken ct = default);
+
     Task<ServiceResult<InvoiceResponse>> UpdateAsync(
         Guid id,
         UpdateInvoiceRequest request,
