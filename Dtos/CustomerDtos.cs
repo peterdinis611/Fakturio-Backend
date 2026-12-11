@@ -10,7 +10,9 @@ public record CreateCustomerRequest(
     string? Street,
     string? City,
     string? PostalCode,
-    string? Country
+    string? Country,
+    string? PeppolParticipantId = null,
+    bool? IsPublicSector = null
 );
 
 public record UpdateCustomerRequest(
@@ -23,7 +25,9 @@ public record UpdateCustomerRequest(
     string? Street,
     string? City,
     string? PostalCode,
-    string? Country
+    string? Country,
+    string? PeppolParticipantId = null,
+    bool? IsPublicSector = null
 );
 
 public record CustomerResponse(
@@ -38,6 +42,8 @@ public record CustomerResponse(
     string? City,
     string? PostalCode,
     string Country,
+    string? PeppolParticipantId,
+    bool IsPublicSector,
     DateTime CreatedAt,
     int InvoiceCount
 );

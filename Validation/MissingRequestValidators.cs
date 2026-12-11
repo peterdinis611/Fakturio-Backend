@@ -17,6 +17,37 @@ public sealed class PeppolSendRequestValidator : AbstractValidator<PeppolSendReq
     }
 }
 
+public sealed class MfEinvoiceSendRequestValidator : AbstractValidator<MfEinvoiceSendRequest>
+{
+    public MfEinvoiceSendRequestValidator()
+    {
+        RuleFor(x => x.InvoiceId)
+            .NotEmpty()
+            .WithMessage("Faktúra je povinná.");
+    }
+}
+
+public sealed class UpdateCompanyEInvoiceSettingsRequestValidator
+    : AbstractValidator<UpdateCompanyEInvoiceSettingsRequest>
+{
+    public UpdateCompanyEInvoiceSettingsRequestValidator()
+    {
+        RuleFor(x => x.MfEinvoiceUserId)
+            .GreaterThan(0)
+            .When(x => x.MfEinvoiceUserId.HasValue)
+            .WithMessage("MF User ID musí byť kladné číslo.");
+        RuleFor(x => x.PeppolParticipantId)
+            .MaximumLength(64)
+            .When(x => x.PeppolParticipantId is not null);
+        RuleFor(x => x.PeppolClientId)
+            .MaximumLength(200)
+            .When(x => x.PeppolClientId is not null);
+        RuleFor(x => x.MfEinvoicePrivateKeyPem)
+            .MaximumLength(16000)
+            .When(x => x.MfEinvoicePrivateKeyPem is not null);
+    }
+}
+
 public sealed class PasswordCheckRequestValidator : AbstractValidator<PasswordCheckRequest>
 {
     public PasswordCheckRequestValidator()

@@ -46,6 +46,7 @@ public static class DependencyInjection
         IConfiguration configuration)
     {
         services.AddSingleton<IFioTokenProtector, FioTokenProtector>();
+        services.AddSingleton<IIntegrationSecretProtector, IntegrationSecretProtector>();
         services.Configure<OverdueSyncOptions>(configuration.GetSection(OverdueSyncOptions.SectionName));
         services.Configure<ReminderJobOptions>(configuration.GetSection(ReminderJobOptions.SectionName));
         services.Configure<RecurringJobOptions>(configuration.GetSection(RecurringJobOptions.SectionName));
@@ -414,6 +415,7 @@ public static class DependencyInjection
         services.AddSingleton<ITurnstileVerifier, TurnstileVerifier>();
         services.AddScoped<IPeppolDirectoryService, PeppolDirectoryService>();
         services.AddScoped<IPeppolSendService, PeppolSendService>();
+        services.AddScoped<IEDeliveryService, EDeliveryService>();
 
         services.AddHostedService<OverdueSyncBackgroundService>();
         services.AddScoped<INotificationService, NotificationService>();
@@ -431,6 +433,7 @@ public static class DependencyInjection
         services.AddScoped<IInvoiceService, InvoiceService>();
         services.AddScoped<IInvoicePdfService, InvoicePdfService>();
         services.AddScoped<IInvoiceIsdocService, InvoiceIsdocService>();
+        services.AddScoped<IInvoiceUblService, InvoiceUblService>();
         services.AddScoped<IInvoicePublicLinkService, InvoicePublicLinkService>();
         services.AddScoped<IPublicInvoiceService, PublicInvoiceService>();
         services.AddScoped<IInvoiceAttachmentService, InvoiceAttachmentService>();

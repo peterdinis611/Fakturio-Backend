@@ -18,6 +18,7 @@ public class CompanyService(
     ITenantContext tenant,
     IAuditLogService audit,
     IFioTokenProtector fioTokens,
+    IIntegrationSecretProtector integrationSecrets,
     ICompanyAccess access) : ICompanyService
 {
     public async Task<CompanySettingsResponse> GetAsync(CancellationToken ct = default)
@@ -43,6 +44,81 @@ public class CompanyService(
         var company = await GetOrCreateAsync(ct);
         return CompanyMapper.ToBank(company);
     }
+
+    public async Task<CompanyEInvoiceSettingsResponse> GetEInvoiceSettingsAsync(
+        CancellationToken ct = default)
+    {
+        var company = await GetOrCreateAsync(ct);
+        return ToEInvoiceSettings(company);
+    }
+
+    public async Task<ServiceResult<CompanyEInvoiceSettingsResponse>> UpdateEInvoiceSettingsAsync(
+        UpdateCompanyEInvoiceSettingsRequest request,
+        CancellationToken ct = default)
+    {
+        if (await RequireManageAsync(ct) is { } denied)
+        {
+            return ServiceResult<CompanyEInvoiceSettingsResponse>.Fail(
+                denied.Error ?? "Forbidden.",
+                denied.StatusCode,
+                denied.ErrorCode);
+        }
+
+        var company = await GetOrCreateAsync(ct);
+
+        if (request.MfEinvoiceUserId.HasValue)
+            company.MfEinvoiceUserId = request.MfEinvoiceUserId.Value <= 0 ? null : request.MfEinvoiceUserId;
+
+        if (request.MfEinvoiceUseDev.HasValue)
+            company.MfEinvoiceUseDev = request.MfEinvoiceUseDev.Value;
+
+        if (request.ClearMfPrivateKey == true)
+            company.MfEinvoicePrivateKeyPem = null;
+        else if (request.MfEinvoicePrivateKeyPem is not null)
+        {
+            company.MfEinvoicePrivateKeyPem = string.IsNullOrWhiteSpace(request.MfEinvoicePrivateKeyPem)
+                ? null
+                : integrationSecrets.Protect(request.MfEinvoicePrivateKeyPem);
+        }
+
+        if (request.PeppolParticipantId is not null)
+        {
+            company.PeppolParticipantId = string.IsNullOrWhiteSpace(request.PeppolParticipantId)
+                ? null
+                : request.PeppolParticipantId.Trim();
+        }
+
+        if (request.PeppolClientId is not null)
+        {
+            company.PeppolClientId = string.IsNullOrWhiteSpace(request.PeppolClientId)
+                ? null
+                : request.PeppolClientId.Trim();
+        }
+
+        if (request.ClearPeppolClientSecret == true)
+            company.PeppolClientSecret = null;
+        else if (request.PeppolClientSecret is not null)
+        {
+            company.PeppolClientSecret = string.IsNullOrWhiteSpace(request.PeppolClientSecret)
+                ? null
+                : integrationSecrets.Protect(request.PeppolClientSecret);
+        }
+
+        company.UpdatedAt = DateTime.UtcNow;
+        await SaveAndInvalidateAsync(ct);
+        await WriteCompanyUpdatedAsync(company, "einvoice", ct);
+        return ServiceResult<CompanyEInvoiceSettingsResponse>.Ok(ToEInvoiceSettings(company));
+    }
+
+    private static CompanyEInvoiceSettingsResponse ToEInvoiceSettings(CompanySettings c) => new(
+        c.MfEinvoiceUserId,
+        !string.IsNullOrWhiteSpace(c.MfEinvoicePrivateKeyPem),
+        c.MfEinvoiceUseDev,
+        c.PeppolParticipantId,
+        c.PeppolClientId,
+        !string.IsNullOrWhiteSpace(c.PeppolClientSecret),
+        c.MfEinvoiceUserId is > 0 && !string.IsNullOrWhiteSpace(c.MfEinvoicePrivateKeyPem),
+        !string.IsNullOrWhiteSpace(c.PeppolParticipantId));
 
     public async Task<ServiceResult<CompanySettingsResponse>> UpdateAsync(
         UpdateCompanySettingsRequest request,

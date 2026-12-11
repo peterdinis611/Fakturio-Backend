@@ -33,6 +33,7 @@ public sealed class IntegrationsController(
     IEmailTypoHintService emailHints,
     IPeppolDirectoryService peppol,
     IPeppolSendService peppolSend,
+    IEDeliveryService eDeliveries,
     IBankDirectoryService banks,
     IVatComplyService vatComply,
     IMfEinvoiceService mfEinvoice,
@@ -248,6 +249,34 @@ public sealed class IntegrationsController(
         [FromQuery] string ico,
         CancellationToken ct = default)
         => (await mfEinvoice.SearchByIcoAsync(ico, ct)).ToActionResult(this);
+
+    /// <summary>Submit UBL invoice to MF SR eInvoice (authenticated Súkromná zóna).</summary>
+    [HttpPost("einvoice/send")]
+    [ProducesResponseType(typeof(MfEinvoiceSendResponse), StatusCodes.Status201Created)]
+    public async Task<ActionResult<MfEinvoiceSendResponse>> EinvoiceSend(
+        [FromBody] MfEinvoiceSendRequest request,
+        CancellationToken ct = default)
+        => (await eDeliveries.SendMfAsync(request, ct)).ToActionResult(this);
+
+    /// <summary>Storno = submit linked credit note UBL to MF.</summary>
+    [HttpPost("einvoice/cancel")]
+    [ProducesResponseType(typeof(MfEinvoiceSendResponse), StatusCodes.Status201Created)]
+    public async Task<ActionResult<MfEinvoiceSendResponse>> EinvoiceCancel(
+        [FromBody] MfEinvoiceSendRequest request,
+        CancellationToken ct = default)
+        => (await eDeliveries.CancelMfAsCreditNoteAsync(request.InvoiceId, ct)).ToActionResult(this);
+
+    [HttpPost("einvoice/inbox/sync")]
+    [ProducesResponseType(typeof(MfEinvoiceInboxResponse), StatusCodes.Status200OK)]
+    public async Task<ActionResult<MfEinvoiceInboxResponse>> EinvoiceInboxSync(CancellationToken ct = default)
+        => (await eDeliveries.SyncMfInboxAsync(ct)).ToActionResult(this);
+
+    [HttpPost("edeliveries/{id:guid}/refresh")]
+    [ProducesResponseType(typeof(EDeliveryItemResponse), StatusCodes.Status200OK)]
+    public async Task<ActionResult<EDeliveryItemResponse>> RefreshEDelivery(
+        Guid id,
+        CancellationToken ct = default)
+        => (await eDeliveries.RefreshStatusAsync(id, ct)).ToActionResult(this);
 
     [HttpGet("cz-justice-pdf")]
     [ProducesResponseType(typeof(CzJusticePdfResponse), StatusCodes.Status200OK)]

@@ -13,6 +13,12 @@ public interface ICompanyService
 
     Task<CompanyBankResponse> GetBankAsync(CancellationToken ct = default);
 
+    Task<CompanyEInvoiceSettingsResponse> GetEInvoiceSettingsAsync(CancellationToken ct = default);
+
+    Task<ServiceResult<CompanyEInvoiceSettingsResponse>> UpdateEInvoiceSettingsAsync(
+        UpdateCompanyEInvoiceSettingsRequest request,
+        CancellationToken ct = default);
+
     Task<ServiceResult<CompanySettingsResponse>> UpdateAsync(
         UpdateCompanySettingsRequest request,
         CancellationToken ct = default);

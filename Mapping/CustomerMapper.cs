@@ -17,6 +17,8 @@ public static class CustomerMapper
         c.City,
         c.PostalCode,
         c.Country,
+        c.PeppolParticipantId,
+        c.IsPublicSector,
         c.CreatedAt,
         invoiceCount
     );
@@ -41,6 +43,11 @@ public static class CustomerMapper
         customer.Country = string.IsNullOrWhiteSpace(request.Country)
             ? "SK"
             : request.Country.Trim().ToUpperInvariant();
+        customer.PeppolParticipantId = NormalizeOptional(request.PeppolParticipantId);
+        if (request.IsPublicSector.HasValue)
+            customer.IsPublicSector = request.IsPublicSector.Value;
+        else if (!customer.IsPublicSector)
+            customer.IsPublicSector = UblInvoiceValidatorLooksPublic(customer.Name);
     }
 
     public static void Apply(Customer customer, UpdateCustomerRequest request)
@@ -57,7 +64,14 @@ public static class CustomerMapper
         customer.Country = string.IsNullOrWhiteSpace(request.Country)
             ? customer.Country
             : request.Country.Trim().ToUpperInvariant();
+        if (request.PeppolParticipantId is not null)
+            customer.PeppolParticipantId = NormalizeOptional(request.PeppolParticipantId);
+        if (request.IsPublicSector.HasValue)
+            customer.IsPublicSector = request.IsPublicSector.Value;
     }
+
+    private static bool UblInvoiceValidatorLooksPublic(string? name) =>
+        Services.Invoices.UblInvoiceValidator.LooksPublicSectorName(name);
 
     private static string? NormalizeOptional(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();

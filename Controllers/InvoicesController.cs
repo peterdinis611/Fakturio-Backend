@@ -12,6 +12,8 @@ public sealed class InvoicesController(
     IInvoiceService invoices,
     IInvoicePdfService pdfs,
     IInvoiceIsdocService isdoc,
+    IInvoiceUblService ubl,
+    IEDeliveryService eDeliveries,
     IInvoicePublicLinkService publicLinks,
     IInvoiceEmailService emails,
     IPaymentLedgerService payments) : ApiControllerBase
@@ -82,6 +84,27 @@ public sealed class InvoicesController(
     [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
     public async Task<ActionResult> DownloadIsdoc(Guid id, CancellationToken ct)
         => (await isdoc.GenerateIsdocAsync(id, ct)).ToFileResult(this);
+
+    [HttpGet("{id:guid}/ubl")]
+    [Produces("application/xml")]
+    [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
+    public async Task<ActionResult> DownloadUbl(Guid id, CancellationToken ct)
+        => (await ubl.GenerateUblAsync(id, ct)).ToFileResult(this);
+
+    [HttpGet("{id:guid}/ubl/validate")]
+    [ProducesResponseType(typeof(UblValidationResponse), StatusCodes.Status200OK)]
+    public async Task<ActionResult> ValidateUbl(Guid id, CancellationToken ct)
+    {
+        var result = await ubl.ValidateAsync(id, ct);
+        if (!result.Success || result.Data is null)
+            return result.ToActionResult(this);
+        return Ok(EDeliveryMapper.ToResponse(result.Data));
+    }
+
+    [HttpGet("{id:guid}/edeliveries")]
+    [ProducesResponseType(typeof(EDeliveryListResponse), StatusCodes.Status200OK)]
+    public async Task<ActionResult<EDeliveryListResponse>> EDeliveries(Guid id, CancellationToken ct)
+        => (await eDeliveries.ListForInvoiceAsync(id, ct)).ToActionResult(this);
 
     [HttpGet("{id:guid}/public-link")]
     [ProducesResponseType(typeof(PublicLinkResponse), StatusCodes.Status200OK)]

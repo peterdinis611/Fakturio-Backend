@@ -29,6 +29,18 @@ public sealed class CompanyController(ICompanyService company) : ApiControllerBa
     public async Task<ActionResult<CompanyBankResponse>> Bank(CancellationToken ct)
         => Ok(await company.GetBankAsync(ct));
 
+    [HttpGet("einvoice")]
+    [ProducesResponseType(typeof(CompanyEInvoiceSettingsResponse), StatusCodes.Status200OK)]
+    public async Task<ActionResult<CompanyEInvoiceSettingsResponse>> GetEInvoice(CancellationToken ct)
+        => Ok(await company.GetEInvoiceSettingsAsync(ct));
+
+    [HttpPut("einvoice")]
+    [ProducesResponseType(typeof(CompanyEInvoiceSettingsResponse), StatusCodes.Status200OK)]
+    public async Task<ActionResult<CompanyEInvoiceSettingsResponse>> UpdateEInvoice(
+        [FromBody] UpdateCompanyEInvoiceSettingsRequest request,
+        CancellationToken ct)
+        => (await company.UpdateEInvoiceSettingsAsync(request, ct)).ToActionResult(this);
+
     [HttpPut]
     [ProducesResponseType(typeof(CompanySettingsResponse), StatusCodes.Status200OK)]
     public async Task<ActionResult<CompanySettingsResponse>> Update(
