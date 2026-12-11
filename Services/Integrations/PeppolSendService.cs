@@ -22,12 +22,21 @@ public sealed class PeppolSendService(
     ITenantContext tenant,
     IAuditLogService audit,
     IHttpClientFactory httpClientFactory,
-    IOptions<PeppolOptions> options) : IPeppolSendService
+    IOptions<PeppolOptions> options,
+    IOptions<EInvoiceOptions> eInvoiceOptions) : IPeppolSendService
 {
     public async Task<ServiceResult<PeppolSendResponse>> SendAsync(
         PeppolSendRequest request,
         CancellationToken ct = default)
     {
+        if (!eInvoiceOptions.Value.Enabled)
+        {
+            return ServiceResult<PeppolSendResponse>.Fail(
+                eInvoiceOptions.Value.ComingSoonMessage,
+                StatusCodes.Status501NotImplemented,
+                ErrorCodes.NotImplemented);
+        }
+
         var opts = options.Value;
         var hasAccessPoint = !string.IsNullOrWhiteSpace(opts.AccessPointBaseUrl);
 

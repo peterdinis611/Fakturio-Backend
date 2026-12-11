@@ -79,6 +79,7 @@ Membership table + JWT `company_id` + `GET /api/auth/companies` / `POST /api/aut
 
 ### E-invoice (MF / Peppol)
 
+- **Feature flag:** `EInvoice:Enabled` (default `false`) — UI shows „coming later“, send/setup APIs return 501. ISDOC/UBL export stays on.
 - **Development:** `Peppol:SandboxSendEnabled=true` (audit queue, no AS4). Ostrý AP: `Peppol__AccessPointBaseUrl` + `Peppol__ApiKey`.
 - **Per company (UI):** Settings → E-faktúra — generate RSA pair, paste MF User ID, upload public key to MF `serviceAccountPublicKey`, set Peppol participant (`0245:DIČ`).
 - Endpoints: `GET|PUT /api/company/einvoice`, `POST /api/company/einvoice/generate-key`, send via `/api/integrations/einvoice/send` and `/api/integrations/peppol/send`.

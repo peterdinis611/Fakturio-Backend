@@ -25,7 +25,10 @@ public record CompanyEInvoiceSettingsResponse(
     bool PeppolReady,
     /// <summary>True when AccessPointBaseUrl or SandboxSendEnabled is set in appsettings.</summary>
     bool PeppolSendConfigured,
-    string PeppolSendMode
+    string PeppolSendMode,
+    /// <summary>Feature flag — when false, send/setup is coming later.</summary>
+    bool FeatureEnabled,
+    string ComingSoonMessage
 );
 
 public record MfEinvoiceKeyPairResponse(

@@ -55,6 +55,7 @@ public static class DependencyInjection
         services.Configure<TurnstileOptions>(configuration.GetSection(TurnstileOptions.SectionName));
         services.Configure<BankingOptions>(configuration.GetSection(BankingOptions.SectionName));
         services.Configure<PeppolOptions>(configuration.GetSection(PeppolOptions.SectionName));
+        services.Configure<EInvoiceOptions>(configuration.GetSection(EInvoiceOptions.SectionName));
         services.Configure<OcrOptions>(configuration.GetSection(OcrOptions.SectionName));
         services.Configure<LogoStorageOptions>(configuration.GetSection(LogoStorageOptions.SectionName));
         services.Configure<AttachmentStorageOptions>(configuration.GetSection(AttachmentStorageOptions.SectionName));

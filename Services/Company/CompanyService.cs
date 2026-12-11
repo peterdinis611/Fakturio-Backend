@@ -23,6 +23,7 @@ public class CompanyService(
     IFioTokenProtector fioTokens,
     IIntegrationSecretProtector integrationSecrets,
     IOptions<PeppolOptions> peppolOptions,
+    IOptions<EInvoiceOptions> eInvoiceOptions,
     ICompanyAccess access) : ICompanyService
 {
     public async Task<CompanySettingsResponse> GetAsync(CancellationToken ct = default)
@@ -60,6 +61,14 @@ public class CompanyService(
         UpdateCompanyEInvoiceSettingsRequest request,
         CancellationToken ct = default)
     {
+        if (!eInvoiceOptions.Value.Enabled)
+        {
+            return ServiceResult<CompanyEInvoiceSettingsResponse>.Fail(
+                eInvoiceOptions.Value.ComingSoonMessage,
+                StatusCodes.Status501NotImplemented,
+                ErrorCodes.NotImplemented);
+        }
+
         if (await RequireManageAsync(ct) is { } denied)
         {
             return ServiceResult<CompanyEInvoiceSettingsResponse>.Fail(
@@ -117,6 +126,14 @@ public class CompanyService(
     public Task<ServiceResult<MfEinvoiceKeyPairResponse>> GenerateMfKeyPairAsync(
         CancellationToken ct = default)
     {
+        if (!eInvoiceOptions.Value.Enabled)
+        {
+            return Task.FromResult(ServiceResult<MfEinvoiceKeyPairResponse>.Fail(
+                eInvoiceOptions.Value.ComingSoonMessage,
+                StatusCodes.Status501NotImplemented,
+                ErrorCodes.NotImplemented));
+        }
+
         // RSA 2048 PKCS#8 private + SubjectPublicKeyInfo public (MF serviceAccountPublicKey).
         using var rsa = RSA.Create(2048);
         var privatePem = rsa.ExportPkcs8PrivateKeyPem();
@@ -128,9 +145,16 @@ public class CompanyService(
     private CompanyEInvoiceSettingsResponse ToEInvoiceSettings(CompanySettings c)
     {
         var peppol = peppolOptions.Value;
+        var eInvoice = eInvoiceOptions.Value;
         var hasAp = !string.IsNullOrWhiteSpace(peppol.AccessPointBaseUrl);
-        var sendConfigured = hasAp || peppol.SandboxSendEnabled;
-        var mode = hasAp ? "access-point" : peppol.SandboxSendEnabled ? "sandbox" : "off";
+        var sendConfigured = eInvoice.Enabled && (hasAp || peppol.SandboxSendEnabled);
+        var mode = !eInvoice.Enabled
+            ? "coming-soon"
+            : hasAp
+                ? "access-point"
+                : peppol.SandboxSendEnabled
+                    ? "sandbox"
+                    : "off";
         return new(
             c.MfEinvoiceUserId,
             !string.IsNullOrWhiteSpace(c.MfEinvoicePrivateKeyPem),
@@ -138,10 +162,14 @@ public class CompanyService(
             c.PeppolParticipantId,
             c.PeppolClientId,
             !string.IsNullOrWhiteSpace(c.PeppolClientSecret),
-            c.MfEinvoiceUserId is > 0 && !string.IsNullOrWhiteSpace(c.MfEinvoicePrivateKeyPem),
-            !string.IsNullOrWhiteSpace(c.PeppolParticipantId),
+            eInvoice.Enabled
+                && c.MfEinvoiceUserId is > 0
+                && !string.IsNullOrWhiteSpace(c.MfEinvoicePrivateKeyPem),
+            eInvoice.Enabled && !string.IsNullOrWhiteSpace(c.PeppolParticipantId),
             sendConfigured,
-            mode);
+            mode,
+            eInvoice.Enabled,
+            eInvoice.ComingSoonMessage);
     }
 
     public async Task<ServiceResult<CompanySettingsResponse>> UpdateAsync(

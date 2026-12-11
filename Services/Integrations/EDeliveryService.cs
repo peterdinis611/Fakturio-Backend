@@ -1,4 +1,5 @@
 using Fakturio.Api.Common;
+using Fakturio.Api.Configuration;
 using Fakturio.Api.Data;
 using Fakturio.Api.Dtos;
 using Fakturio.Api.Interfaces;
@@ -6,6 +7,7 @@ using Fakturio.Api.Models;
 using Fakturio.Api.Services.Common;
 using Fakturio.Api.Services.Invoices;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace Fakturio.Api.Services.Integrations;
 
@@ -13,8 +15,19 @@ public sealed class EDeliveryService(
     AppDbContext db,
     ITenantContext tenant,
     IMfEinvoiceService mf,
-    IAuditLogService audit) : IEDeliveryService
+    IAuditLogService audit,
+    IOptions<EInvoiceOptions> eInvoiceOptions) : IEDeliveryService
 {
+    private ServiceResult<T>? ComingSoonOrNull<T>()
+    {
+        if (eInvoiceOptions.Value.Enabled)
+            return null;
+        return ServiceResult<T>.Fail(
+            eInvoiceOptions.Value.ComingSoonMessage,
+            StatusCodes.Status501NotImplemented,
+            ErrorCodes.NotImplemented);
+    }
+
     public async Task<ServiceResult<EDeliveryListResponse>> ListForInvoiceAsync(
         Guid invoiceId,
         CancellationToken ct = default)
@@ -38,6 +51,9 @@ public sealed class EDeliveryService(
         MfEinvoiceSendRequest request,
         CancellationToken ct = default)
     {
+        if (ComingSoonOrNull<MfEinvoiceSendResponse>() is { } blocked)
+            return blocked;
+
         var companyId = await tenant.GetCompanyIdAsync(ct);
         var company = await db.CompanySettings.FirstOrDefaultAsync(c => c.Id == companyId, ct);
         if (company is null)
@@ -144,6 +160,9 @@ public sealed class EDeliveryService(
         Guid invoiceId,
         CancellationToken ct = default)
     {
+        if (ComingSoonOrNull<MfEinvoiceSendResponse>() is { } blocked)
+            return blocked;
+
         var companyId = await tenant.GetCompanyIdAsync(ct);
         var invoice = await db.Invoices.AsNoTracking()
             .FirstOrDefaultAsync(i => i.Id == invoiceId && i.CompanyId == companyId, ct);
@@ -177,6 +196,9 @@ public sealed class EDeliveryService(
     public async Task<ServiceResult<MfEinvoiceInboxResponse>> SyncMfInboxAsync(
         CancellationToken ct = default)
     {
+        if (ComingSoonOrNull<MfEinvoiceInboxResponse>() is { } blocked)
+            return blocked;
+
         var companyId = await tenant.GetCompanyIdAsync(ct);
         var company = await db.CompanySettings.FirstOrDefaultAsync(c => c.Id == companyId, ct);
         if (company is null)
