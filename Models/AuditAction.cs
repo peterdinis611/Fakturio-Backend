@@ -45,4 +45,8 @@ public enum AuditAction
     DocumentConverted = 40,
     PeriodLocked = 41,
     PeriodUnlocked = 42,
+    EInvoiceSent = 43,
+    EInvoiceFailed = 44,
+    EInvoiceCancelled = 45,
+    EInvoiceReceived = 46,
 }

@@ -22,6 +22,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<AppNotification> Notifications => Set<AppNotification>();
     public DbSet<NotificationPreferences> NotificationPreferences => Set<NotificationPreferences>();
     public DbSet<BankCode> BankCodes => Set<BankCode>();
+    public DbSet<InvoiceEDelivery> InvoiceEDeliveries => Set<InvoiceEDelivery>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -41,6 +42,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             entity.Property(c => c.City).HasMaxLength(100);
             entity.Property(c => c.PostalCode).HasMaxLength(20);
             entity.Property(c => c.Country).HasMaxLength(2).HasDefaultValue("SK");
+            entity.Property(c => c.PeppolParticipantId).HasMaxLength(64);
+            entity.Property(c => c.IsPublicSector).HasDefaultValue(false);
             entity.HasIndex(c => c.Ico);
         });
 
@@ -73,6 +76,10 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             entity.Property(c => c.BankBic).HasMaxLength(11);
             entity.Property(c => c.BankName).HasMaxLength(100);
             entity.Property(c => c.FioBankToken).HasMaxLength(1024);
+            entity.Property(c => c.MfEinvoicePrivateKeyPem).HasMaxLength(16384);
+            entity.Property(c => c.PeppolParticipantId).HasMaxLength(64);
+            entity.Property(c => c.PeppolClientId).HasMaxLength(200);
+            entity.Property(c => c.PeppolClientSecret).HasMaxLength(2048);
             entity.Property(c => c.DefaultVatRate).HasPrecision(5, 2);
             entity.Property(c => c.DefaultCurrency).HasMaxLength(3).HasDefaultValue("EUR");
             entity.Property(c => c.InvoicePrefix).HasMaxLength(20);
@@ -151,6 +158,27 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
                 .WithMany(c => c.Invoices)
                 .HasForeignKey(i => i.CustomerId)
                 .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<InvoiceEDelivery>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.CompanyId).IsRequired();
+            entity.HasIndex(e => e.CompanyId);
+            entity.HasIndex(e => e.InvoiceId);
+            entity.HasIndex(e => new { e.CompanyId, e.Channel, e.Status });
+            entity.HasIndex(e => e.MessageId);
+            entity.HasIndex(e => e.ExternalId);
+            entity.Property(e => e.ExternalId).HasMaxLength(120);
+            entity.Property(e => e.ParticipantId).HasMaxLength(64);
+            entity.Property(e => e.Mode).HasMaxLength(40);
+            entity.Property(e => e.Detail).HasMaxLength(500);
+            entity.Property(e => e.ErrorMessage).HasMaxLength(2000);
+            entity.Property(e => e.ProviderResponse).HasMaxLength(4000);
+            entity.HasOne(e => e.Invoice)
+                .WithMany(i => i.EDeliveries)
+                .HasForeignKey(e => e.InvoiceId)
+                .OnDelete(DeleteBehavior.SetNull);
         });
 
         modelBuilder.Entity<InvoicePayment>(entity =>

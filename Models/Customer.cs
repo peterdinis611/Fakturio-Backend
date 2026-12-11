@@ -14,6 +14,13 @@ public class Customer : ICompanyOwned
     public string? City { get; set; }
     public string? PostalCode { get; set; }
     public string Country { get; set; } = "SK";
+
+    /// <summary>Peppol participant id of the customer (e.g. 0245:DIČ).</summary>
+    public string? PeppolParticipantId { get; set; }
+
+    /// <summary>Public-sector / B2G counterparty — e-invoice often required.</summary>
+    public bool IsPublicSector { get; set; }
+
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
     public ICollection<Invoice> Invoices { get; set; } = [];

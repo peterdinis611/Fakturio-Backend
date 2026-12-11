@@ -38,6 +38,25 @@ public class CompanySettings
     /// <summary>FIO Banka API token (DataProtection-encrypted at rest). Null = CSV-only import.</summary>
     public string? FioBankToken { get; set; }
 
+    // E-invoice (MF SR Súkromná zóna + Peppol)
+    /// <summary>MF eInvoice user id used as JWT <c>sub</c> claim.</summary>
+    public int? MfEinvoiceUserId { get; set; }
+
+    /// <summary>RSA private key PEM for MF API Key auth (DataProtection-encrypted).</summary>
+    public string? MfEinvoicePrivateKeyPem { get; set; }
+
+    /// <summary>Use MF dev API host when true.</summary>
+    public bool MfEinvoiceUseDev { get; set; }
+
+    /// <summary>Own Peppol participant id (e.g. 0245:DIČ or 9915:DIČ in sandbox).</summary>
+    public string? PeppolParticipantId { get; set; }
+
+    /// <summary>Optional SAPI / access-point client id (per company).</summary>
+    public string? PeppolClientId { get; set; }
+
+    /// <summary>Optional SAPI client secret (DataProtection-encrypted).</summary>
+    public string? PeppolClientSecret { get; set; }
+
     // Invoice defaults
     public int DefaultDueDays { get; set; } = 14;
     public decimal DefaultVatRate { get; set; } = 23m;

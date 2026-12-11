@@ -95,4 +95,5 @@ public class Invoice : ICompanyOwned
 
     public ICollection<InvoiceItem> Items { get; set; } = [];
     public ICollection<InvoiceAttachment> Attachments { get; set; } = [];
+    public ICollection<InvoiceEDelivery> EDeliveries { get; set; } = [];
 }
