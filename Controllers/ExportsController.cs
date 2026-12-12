@@ -80,6 +80,13 @@ public sealed class ExportsController(IExportService exports) : ApiControllerBas
         CancellationToken ct = default)
         => (await exports.ExportExpensesCsvAsync(from, to, status, ct)).ToFileResult(this);
 
+    /// <summary>CSV export of customers for Excel (semicolon separator, UTF-8 BOM).</summary>
+    [HttpGet("customers.csv")]
+    [Produces("text/csv")]
+    [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
+    public async Task<ActionResult> Customers(CancellationToken ct = default)
+        => (await exports.ExportCustomersCsvAsync(ct)).ToFileResult(this);
+
     /// <summary>Kontrolný výkaz DPH (KV) for one calendar month.</summary>
     [HttpGet("kontrolny-vykaz.xml")]
     [Produces("application/xml")]

@@ -44,6 +44,10 @@ public interface IExportService
         InvoiceStatus? status,
         CancellationToken ct = default);
 
+    /// <summary>CSV export of customers (Excel-friendly ; separator).</summary>
+    Task<ServiceResult<ExportFile>> ExportCustomersCsvAsync(
+        CancellationToken ct = default);
+
     Task<ServiceResult<ExportFile>> ExportKontrolnyVykazAsync(
         int year,
         int month,

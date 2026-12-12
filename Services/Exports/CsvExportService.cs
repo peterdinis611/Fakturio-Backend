@@ -378,6 +378,63 @@ public class CsvExportService(
         return OkCsv(sb.ToString(), $"naklady-{stamp}.csv");
     }
 
+    public async Task<ServiceResult<ExportFile>> ExportCustomersCsvAsync(
+        CancellationToken ct = default)
+    {
+        var companyId = await tenant.GetCompanyIdAsync(ct);
+        var customers = await db.Customers.AsNoTracking()
+            .Where(c => c.CompanyId == companyId)
+            .OrderBy(c => c.Name)
+            .Select(c => new
+            {
+                c.Name,
+                c.Ico,
+                c.Dic,
+                c.IcDph,
+                c.Email,
+                c.Phone,
+                c.Street,
+                c.City,
+                c.PostalCode,
+                c.Country,
+                c.PeppolParticipantId,
+                c.IsPublicSector,
+                InvoiceCount = c.Invoices.Count,
+                c.CreatedAt,
+            })
+            .ToListAsync(ct);
+
+        await WriteExportAsync("customers-csv", null, null, customers.Count, ct);
+
+        var sb = new StringBuilder();
+        sb.AppendLine(string.Join(';',
+            "Nazov", "ICO", "DIC", "ICDPH", "Email", "Telefon",
+            "Ulica", "Mesto", "PSC", "Krajina",
+            "Peppol_Participant", "Verejny_sektor", "Pocet_faktur", "Vytvorene"));
+
+        foreach (var c in customers)
+        {
+            sb.AppendLine(string.Join(';',
+                Csv(c.Name),
+                Csv(c.Ico ?? ""),
+                Csv(c.Dic ?? ""),
+                Csv(c.IcDph ?? ""),
+                Csv(c.Email ?? ""),
+                Csv(c.Phone ?? ""),
+                Csv(c.Street ?? ""),
+                Csv(c.City ?? ""),
+                Csv(c.PostalCode ?? ""),
+                Csv(c.Country),
+                Csv(c.PeppolParticipantId ?? ""),
+                Csv(c.IsPublicSector ? "1" : "0"),
+                c.InvoiceCount.ToString(Inv),
+                Csv(c.CreatedAt.ToString("yyyy-MM-dd", Inv))));
+        }
+
+        var stamp = DateTime.UtcNow.ToString("yyyyMMdd", Inv);
+        return OkCsv(sb.ToString(), $"zakaznici-{stamp}.csv");
+    }
+
     public async Task<ServiceResult<ExportFile>> ExportAccountantPackAsync(
         DateOnly? from,
         DateOnly? to,
