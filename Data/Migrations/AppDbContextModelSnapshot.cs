@@ -15,7 +15,7 @@ namespace Fakturio.Api.Data.Migrations
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
-            modelBuilder.HasAnnotation("ProductVersion", "10.0.13");
+            modelBuilder.HasAnnotation("ProductVersion", "10.0.16");
 
             modelBuilder.Entity("Fakturio.Api.Models.AppNotification", b =>
                 {
@@ -429,6 +429,16 @@ namespace Fakturio.Api.Data.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("MfEinvoicePrivateKeyPem")
+                        .HasMaxLength(16384)
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("MfEinvoiceUseDev")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("MfEinvoiceUserId")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -436,6 +446,18 @@ namespace Fakturio.Api.Data.Migrations
 
                     b.Property<string>("Notes")
                         .HasMaxLength(2000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PeppolClientId")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PeppolClientSecret")
+                        .HasMaxLength(2048)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PeppolParticipantId")
+                        .HasMaxLength(64)
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Phone")
@@ -510,9 +532,18 @@ namespace Fakturio.Api.Data.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("IsPublicSector")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(false);
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PeppolParticipantId")
+                        .HasMaxLength(64)
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Phone")
@@ -831,6 +862,84 @@ namespace Fakturio.Api.Data.Migrations
                     b.HasIndex("InvoiceId");
 
                     b.ToTable("InvoiceAttachments");
+                });
+
+            modelBuilder.Entity("Fakturio.Api.Models.InvoiceEDelivery", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Channel")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("CompletedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Detail")
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Direction")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ErrorMessage")
+                        .HasMaxLength(2000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ExternalId")
+                        .HasMaxLength(120)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Format")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid?>("InvoiceId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsTest")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("MessageId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Mode")
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ParticipantId")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ProviderResponse")
+                        .HasMaxLength(4000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CompanyId");
+
+                    b.HasIndex("ExternalId");
+
+                    b.HasIndex("InvoiceId");
+
+                    b.HasIndex("MessageId");
+
+                    b.HasIndex("CompanyId", "Channel", "Status");
+
+                    b.ToTable("InvoiceEDeliveries");
                 });
 
             modelBuilder.Entity("Fakturio.Api.Models.InvoiceItem", b =>
@@ -1272,6 +1381,16 @@ namespace Fakturio.Api.Data.Migrations
                     b.Navigation("Invoice");
                 });
 
+            modelBuilder.Entity("Fakturio.Api.Models.InvoiceEDelivery", b =>
+                {
+                    b.HasOne("Fakturio.Api.Models.Invoice", "Invoice")
+                        .WithMany("EDeliveries")
+                        .HasForeignKey("InvoiceId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Invoice");
+                });
+
             modelBuilder.Entity("Fakturio.Api.Models.InvoiceItem", b =>
                 {
                     b.HasOne("Fakturio.Api.Models.Invoice", "Invoice")
@@ -1323,6 +1442,8 @@ namespace Fakturio.Api.Data.Migrations
             modelBuilder.Entity("Fakturio.Api.Models.Invoice", b =>
                 {
                     b.Navigation("Attachments");
+
+                    b.Navigation("EDeliveries");
 
                     b.Navigation("Items");
                 });
