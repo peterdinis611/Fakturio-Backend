@@ -3,6 +3,7 @@ using Fakturio.Api.Dtos;
 using Fakturio.Api.Extensions;
 using Fakturio.Api.Interfaces;
 using Fakturio.Api.Models;
+using Fakturio.Api.Services.Common;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Fakturio.Api.Controllers;
@@ -97,7 +98,7 @@ public sealed class InvoicesController(
     {
         var result = await ubl.ValidateAsync(id, ct);
         if (!result.Success || result.Data is null)
-            return result.ToActionResult(this);
+            return ((ServiceResult)result).ToActionResult(this);
         return Ok(EDeliveryMapper.ToResponse(result.Data));
     }
 

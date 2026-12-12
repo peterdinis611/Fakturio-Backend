@@ -21,6 +21,7 @@ public static class CacheKeys
     public static string CompanySummary(Guid companyId) => $"company:{companyId:N}:summary";
     public static string CompanyStatus(Guid companyId) => $"company:{companyId:N}:status";
     public static string CompanyBank(Guid companyId) => $"company:{companyId:N}:bank";
+    public static string CompanyEInvoice(Guid companyId) => $"company:{companyId:N}:einvoice";
 
     private static string Format(DateOnly? value) =>
         value?.ToString("yyyyMMdd") ?? "_";

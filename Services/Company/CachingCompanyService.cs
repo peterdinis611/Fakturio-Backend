@@ -70,6 +70,30 @@ public sealed class CachingCompanyService(
             cancellationToken: ct);
     }
 
+    public async Task<CompanyEInvoiceSettingsResponse> GetEInvoiceSettingsAsync(
+        CancellationToken ct = default)
+    {
+        if (!options.Value.Enabled)
+            return await inner.GetEInvoiceSettingsAsync(ct);
+
+        var companyId = await tenant.GetCompanyIdAsync(ct);
+        return await cache.GetOrCreateAsync(
+            CacheKeys.CompanyEInvoice(companyId),
+            async cancel => await inner.GetEInvoiceSettingsAsync(cancel),
+            CompanyEntryOptions(),
+            tags: [CacheTags.Company(companyId)],
+            cancellationToken: ct);
+    }
+
+    public Task<ServiceResult<CompanyEInvoiceSettingsResponse>> UpdateEInvoiceSettingsAsync(
+        UpdateCompanyEInvoiceSettingsRequest request,
+        CancellationToken ct = default)
+        => inner.UpdateEInvoiceSettingsAsync(request, ct);
+
+    public Task<ServiceResult<MfEinvoiceKeyPairResponse>> GenerateMfKeyPairAsync(
+        CancellationToken ct = default)
+        => inner.GenerateMfKeyPairAsync(ct);
+
     public Task<ServiceResult<CompanySettingsResponse>> UpdateAsync(
         UpdateCompanySettingsRequest request,
         CancellationToken ct = default)

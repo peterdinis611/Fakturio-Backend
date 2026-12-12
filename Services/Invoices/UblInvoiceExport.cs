@@ -108,7 +108,7 @@ public static class UblInvoiceExport
             var category = VatCategory(g.Key, invoice.SellerIsVatPayer);
             return new XElement(
                 Cac + "TaxSubtotal",
-                new XElement(Cbc + "TaxableAmount", new XAttribute("currencyID", currency), Dec(g.Sum(i => i.Subtotal))),
+                new XElement(Cbc + "TaxableAmount", new XAttribute("currencyID", currency), Db(g.Sum(i => i.Subtotal))),
                 new XElement(Cbc + "TaxAmount", new XAttribute("currencyID", currency), Db(g.Sum(i => i.VatAmount))),
                 new XElement(
                     Cac + "TaxCategory",

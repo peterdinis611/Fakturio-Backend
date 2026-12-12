@@ -2,6 +2,7 @@ using System.Text;
 using Fakturio.Api.Common;
 using Fakturio.Api.Data;
 using Fakturio.Api.Interfaces;
+using Fakturio.Api.Services.Common;
 using Microsoft.EntityFrameworkCore;
 
 namespace Fakturio.Api.Services.Invoices;

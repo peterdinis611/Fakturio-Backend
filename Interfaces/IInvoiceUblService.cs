@@ -1,4 +1,4 @@
-using Fakturio.Api.Common;
+using Fakturio.Api.Services.Common;
 using Fakturio.Api.Services.Invoices;
 
 namespace Fakturio.Api.Interfaces;
